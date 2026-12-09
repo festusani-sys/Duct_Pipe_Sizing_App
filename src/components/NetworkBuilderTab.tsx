@@ -11,6 +11,7 @@ import { createCommercialOfficeDuctNetwork, createHospitalChilledWaterNetwork } 
 import { NetworkDiagramViewer } from './NetworkDiagramViewer';
 
 interface NetworkBuilderTabProps {
+  language?: 'en' | 'pt-BR';
   unitSystem: UnitSystem;
   installationType: InstallationType;
   ductSections: DuctSection[];
@@ -21,7 +22,7 @@ interface NetworkBuilderTabProps {
   onGoToBoq: () => void;
 }
 
-export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
+export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({ language = 'en',
   unitSystem,
   installationType,
   ductSections,
@@ -31,6 +32,7 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
   projectSettings,
   onGoToBoq,
 }) => {
+  const tr = (en: string, pt: string) => language === 'pt-BR' ? pt : en;
   const activeSettings: ProjectSettings = projectSettings || {
     projectName: 'EndyFlow HVAC & Hydronic Network',
     designerName: 'Lead Mechanical Engineer, PE',
@@ -332,7 +334,7 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              HVAC Air Duct Network ({ductSections.length} Sections)
+              {tr("HVAC Air Duct Network","Rede de dutos HVAC")} ({ductSections.length} {tr("Sections","trechos")})
             </button>
             <button
               onClick={() => {
@@ -345,7 +347,7 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Hydronic Piping Network ({pipeSections.length} Sections)
+              {tr("Hydronic Piping Network","Rede de tubulações hidráulicas")} ({pipeSections.length} {tr("Sections","trechos")})
             </button>
           </div>
 
@@ -355,21 +357,21 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
                 onClick={handleLoadOfficePreset}
                 className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 transition-colors"
               >
-                Load Office AHU Network Preset
+                {tr("Load Office AHU Network Preset", "Carregar rede de exemplo de UTA comercial")}
               </button>
             ) : (
               <button
                 onClick={handleLoadHospitalPipePreset}
                 className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 transition-colors"
               >
-                Load Hospital Chilled Water Preset
+                {tr("Load Hospital Chilled Water Preset", "Carregar exemplo de água gelada hospitalar")}
               </button>
             )}
             <button
               onClick={onGoToBoq}
               className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded transition-colors shadow-xs"
             >
-              View BOQ Bill of Quantities →
+              {tr("View BOQ Bill of Quantities →", "Ver lista de quantitativos →")}
             </button>
           </div>
         </div>
@@ -379,7 +381,7 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
       {activeMedium === 'air' ? (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="bg-white border border-slate-200 rounded-lg p-4">
-            <div className="text-[11px] text-slate-500 uppercase tracking-wider">Total Static Pressure</div>
+            <div className="text-[11px] text-slate-500 uppercase tracking-wider">{tr("Total Static Pressure", "Pressão estática total")}</div>
             <div className="text-xl font-bold font-mono text-blue-700 mt-1">
               {totalDuctStaticPa.toFixed(0)} Pa
             </div>
@@ -389,7 +391,7 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
           </div>
 
           <div className="bg-white border border-slate-200 rounded-lg p-4">
-            <div className="text-[11px] text-slate-500 uppercase tracking-wider">Peak Airflow Handled</div>
+            <div className="text-[11px] text-slate-500 uppercase tracking-wider">{tr("Peak Airflow Handled", "Vazão máxima de ar")}</div>
             <div className="text-xl font-bold font-mono text-slate-900 mt-1">
               {maxDuctAirflowM3h.toLocaleString()} m³/h
             </div>
@@ -399,7 +401,7 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
           </div>
 
           <div className="bg-white border border-slate-200 rounded-lg p-4">
-            <div className="text-[11px] text-slate-500 uppercase tracking-wider">Fan Motor Requirement</div>
+            <div className="text-[11px] text-slate-500 uppercase tracking-wider">{tr("Fan Motor Requirement", "Potência requerida do ventilador")}</div>
             <div className="text-xl font-bold font-mono text-slate-900 mt-1">
               {fanPowerKw.toFixed(2)} kW
             </div>
@@ -409,7 +411,7 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
           </div>
 
           <div className="bg-white border border-slate-200 rounded-lg p-4">
-            <div className="text-[11px] text-slate-500 uppercase tracking-wider">Sheet Metal Tonnage</div>
+            <div className="text-[11px] text-slate-500 uppercase tracking-wider">{tr("Sheet Metal Tonnage", "Massa de chapas metálicas")}</div>
             <div className="text-xl font-bold font-mono text-slate-900 mt-1">
               {Math.round(totalDuctWeightKg).toLocaleString()} kg
             </div>
@@ -421,7 +423,7 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
       ) : (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="bg-white border border-slate-200 rounded-lg p-4">
-            <div className="text-[11px] text-slate-500 uppercase tracking-wider">Total Dynamic Head</div>
+            <div className="text-[11px] text-slate-500 uppercase tracking-wider">{tr("Total Dynamic Head", "Altura manométrica total")}</div>
             <div className="text-xl font-bold font-mono text-blue-700 mt-1">
               {totalPipeHeadM.toFixed(2)} m hd
             </div>
@@ -431,7 +433,7 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
           </div>
 
           <div className="bg-white border border-slate-200 rounded-lg p-4">
-            <div className="text-[11px] text-slate-500 uppercase tracking-wider">Max Loop Flow Rate</div>
+            <div className="text-[11px] text-slate-500 uppercase tracking-wider">{tr("Max Loop Flow Rate", "Vazão máxima do circuito")}</div>
             <div className="text-xl font-bold font-mono text-slate-900 mt-1">
               {maxPipeFlowM3h.toFixed(1)} m³/h
             </div>
@@ -441,7 +443,7 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
           </div>
 
           <div className="bg-white border border-slate-200 rounded-lg p-4">
-            <div className="text-[11px] text-slate-500 uppercase tracking-wider">Pump Motor Requirement</div>
+            <div className="text-[11px] text-slate-500 uppercase tracking-wider">{tr("Pump Motor Requirement", "Potência requerida da bomba")}</div>
             <div className="text-xl font-bold font-mono text-slate-900 mt-1">
               {pumpPowerKw.toFixed(2)} kW
             </div>
@@ -451,7 +453,7 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
           </div>
 
           <div className="bg-white border border-slate-200 rounded-lg p-4">
-            <div className="text-[11px] text-slate-500 uppercase tracking-wider">Total Piping Run</div>
+            <div className="text-[11px] text-slate-500 uppercase tracking-wider">{tr("Total Piping Run", "Comprimento total da tubulação")}</div>
             <div className="text-xl font-bold font-mono text-slate-900 mt-1">
               {totalPipeLengthM.toFixed(1)} m
             </div>
@@ -489,12 +491,12 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
           <div className="space-y-3">
             {ductSections.length === 0 ? (
               <div className="p-8 text-center bg-white border border-slate-200 rounded-lg">
-                <p className="text-sm text-slate-600">No duct sections in current network.</p>
+                <p className="text-sm text-slate-600">{tr("No duct sections in current network.", "Nenhum trecho de duto na rede atual.")}</p>
                 <button
                   onClick={handleLoadOfficePreset}
                   className="mt-3 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-md"
                 >
-                  Load Office AHU Network Preset
+                  {tr("Load Office AHU Network Preset", "Carregar rede de exemplo de UTA comercial")}
                 </button>
               </div>
             ) : (
@@ -534,28 +536,28 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
                       {/* Pressure Drop Breakdown */}
                       <div className="flex items-center gap-4 text-right">
                         <div>
-                          <div className="text-[11px] text-slate-500">Straight Loss</div>
+                          <div className="text-[11px] text-slate-500">{tr("Straight Loss", "Perda distribuída")}</div>
                           <div className="text-xs font-mono font-semibold text-slate-800">
                             {sec.straightPressureDropPa.toFixed(1)} Pa
                           </div>
                         </div>
 
                         <div>
-                          <div className="text-[11px] text-slate-500">Fittings Loss</div>
+                          <div className="text-[11px] text-slate-500">{tr("Fittings Loss", "Perda localizada")}</div>
                           <div className="text-xs font-mono font-semibold text-slate-800">
                             {sec.fittingsPressureDropPa.toFixed(1)} Pa
                           </div>
                         </div>
 
                         <div className="border-l border-slate-200 pl-4">
-                          <div className="text-[11px] text-slate-500">Section Total</div>
+                          <div className="text-[11px] text-slate-500">{tr("Section Total", "Total do trecho")}</div>
                           <div className="text-sm font-mono font-bold text-slate-900">
                             {sec.totalPressureDropPa.toFixed(1)} Pa
                           </div>
                         </div>
 
                         <div className="border-l border-slate-200 pl-4">
-                          <div className="text-[11px] text-blue-600 font-semibold">Cumulative Path</div>
+                          <div className="text-[11px] text-blue-600 font-semibold">{tr("Cumulative Path", "Perda acumulada")}</div>
                           <div className="text-sm font-mono font-bold text-blue-700">
                             {sec.cumulativePressureDropPa.toFixed(1)} Pa
                           </div>
@@ -598,9 +600,9 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
 
                     {/* Fittings badges */}
                     <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
-                      <span className="text-xs text-slate-400">Attached Fittings:</span>
+                      <span className="text-xs text-slate-400">{tr("Attached Fittings:", "Conexões associadas:")}</span>
                       {sec.fittings.length === 0 ? (
-                        <span className="text-xs text-slate-400 italic">No minor loss fittings</span>
+                        <span className="text-xs text-slate-400 italic">{tr("No minor loss fittings", "Sem conexões de perda localizada")}</span>
                       ) : (
                         sec.fittings.map((fit) => (
                           <span
@@ -670,7 +672,7 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
                               ))}
                             </select>
                             <div className="flex items-center gap-2 w-full sm:w-auto">
-                              <span className="text-xs text-slate-600">Qty:</span>
+                              <span className="text-xs text-slate-600">{tr("Qty:", "Qtd.:")}</span>
                               <input
                                 type="number"
                                 min="1"
@@ -708,7 +710,7 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
                                 />
                                 <span className="absolute right-1.5 top-1 text-[10px] text-slate-400">Pa</span>
                               </div>
-                              <span className="text-xs text-slate-600">Qty:</span>
+                              <span className="text-xs text-slate-600">{tr("Qty:", "Qtd.:")}</span>
                               <input
                                 type="number"
                                 min="1"
@@ -738,12 +740,12 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
           <div className="space-y-3">
             {pipeSections.length === 0 ? (
               <div className="p-8 text-center bg-white border border-slate-200 rounded-lg">
-                <p className="text-sm text-slate-600">No hydronic pipe sections in current loop.</p>
+                <p className="text-sm text-slate-600">{tr("No hydronic pipe sections in current loop.", "Nenhum trecho de tubulação no circuito atual.")}</p>
                 <button
                   onClick={handleLoadHospitalPipePreset}
                   className="mt-3 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-md"
                 >
-                  Load Hospital Chilled Water Preset
+                  {tr("Load Hospital Chilled Water Preset", "Carregar exemplo de água gelada hospitalar")}
                 </button>
               </div>
             ) : (
@@ -781,28 +783,28 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
                       {/* Head Loss Breakdown */}
                       <div className="flex items-center gap-4 text-right">
                         <div>
-                          <div className="text-[11px] text-slate-500">Pipe Head</div>
+                          <div className="text-[11px] text-slate-500">{tr("Pipe Head", "Perda na tubulação")}</div>
                           <div className="text-xs font-mono font-semibold text-slate-800">
                             {sec.straightHeadLossM.toFixed(2)} m
                           </div>
                         </div>
 
                         <div>
-                          <div className="text-[11px] text-slate-500">Valves Head</div>
+                          <div className="text-[11px] text-slate-500">{tr("Valves Head", "Perda nas válvulas")}</div>
                           <div className="text-xs font-mono font-semibold text-slate-800">
                             {sec.fittingsHeadLossM.toFixed(2)} m
                           </div>
                         </div>
 
                         <div className="border-l border-slate-200 pl-4">
-                          <div className="text-[11px] text-slate-500">Section Total</div>
+                          <div className="text-[11px] text-slate-500">{tr("Section Total", "Total do trecho")}</div>
                           <div className="text-sm font-mono font-bold text-slate-900">
                             {sec.totalHeadLossM.toFixed(2)} m
                           </div>
                         </div>
 
                         <div className="border-l border-slate-200 pl-4">
-                          <div className="text-[11px] text-blue-600 font-semibold">Cumulative Head</div>
+                          <div className="text-[11px] text-blue-600 font-semibold">{tr("Cumulative Head", "Perda acumulada")}</div>
                           <div className="text-sm font-mono font-bold text-blue-700">
                             {sec.cumulativeHeadLossM.toFixed(2)} m hd
                           </div>
@@ -845,9 +847,9 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
 
                     {/* Fittings badges */}
                     <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
-                      <span className="text-xs text-slate-400">Attached Valves &amp; Fittings:</span>
+                      <span className="text-xs text-slate-400">{tr("Attached Valves & Fittings:", "Válvulas e conexões associadas:")}</span>
                       {sec.fittings.length === 0 ? (
-                        <span className="text-xs text-slate-400 italic">No minor loss valves</span>
+                        <span className="text-xs text-slate-400 italic">{tr("No minor loss valves", "Sem válvulas de perda localizada")}</span>
                       ) : (
                         sec.fittings.map((fit) => (
                           <span
@@ -936,7 +938,7 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
                               ))}
                             </select>
                             <div className="flex items-center gap-2 w-full sm:w-auto">
-                              <span className="text-xs text-slate-600">Qty:</span>
+                              <span className="text-xs text-slate-600">{tr("Qty:", "Qtd.:")}</span>
                               <input
                                 type="number"
                                 min="1"
@@ -976,7 +978,7 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
                                 onChange={(e) => setQuickPipeCustomK(parseFloat(e.target.value) || 1.0)}
                                 className="w-16 bg-white border border-slate-300 rounded px-2 py-1 text-xs font-mono"
                               />
-                              <span className="text-xs text-slate-600">Qty:</span>
+                              <span className="text-xs text-slate-600">{tr("Qty:", "Qtd.:")}</span>
                               <input
                                 type="number"
                                 min="1"
@@ -1049,7 +1051,7 @@ export const NetworkBuilderTab: React.FC<NetworkBuilderTabProps> = ({
                                     Pa
                                   </button>
                                 </div>
-                                <span className="text-xs text-slate-600">Qty:</span>
+                                <span className="text-xs text-slate-600">{tr("Qty:", "Qtd.:")}</span>
                                 <input
                                   type="number"
                                   min="1"

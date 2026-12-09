@@ -10,8 +10,9 @@ import { DUCT_FITTINGS_CATALOG, PIPE_FITTINGS_CATALOG } from './fittingCatalog';
 export function createCommercialOfficeDuctNetwork(): DuctSection[] {
   const air = getAirProperties(20);
 
-  const makeFitting = (type: string, qty: number, options?: { damperAngleDeg?: number; flexCompressionPct?: number; flexLengthM?: number }): DuctFittingEntry => {
-    const def = DUCT_FITTINGS_CATALOG.find((f) => f.type === type)!;
+  const makeFitting = (type: string, qty: number, options?: { damperAngleDeg?: number; flexCompressionPct?: number; flexLengthM?: number }): DuctFittingEntry | null => {
+    const def = DUCT_FITTINGS_CATALOG.find((f) => f.type === type);
+    if (!def) { console.warn('[JFlow] Missing sample duct fitting:', type); return null; }
     let co = def.defaultCo;
     if (type.startsWith('vcd')) {
       const angle = options?.damperAngleDeg ?? 0;
@@ -125,7 +126,7 @@ export function createCommercialOfficeDuctNetwork(): DuctSection[] {
     const straightDp = unitFriction * sec.lengthM;
 
     let fitDp = 0;
-    const updatedFittings = sec.fittings.map((fit) => {
+    const updatedFittings = sec.fittings.filter((fit): fit is DuctFittingEntry => fit !== null).map((fit) => {
       let loss = fit.calculatedLossCo * pv * fit.quantity;
       if (fit.type === 'flex_duct_run') {
         const comp = fit.flexCompressionPct ?? 15;

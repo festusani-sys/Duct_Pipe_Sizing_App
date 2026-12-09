@@ -14,43 +14,46 @@ import {
 import { AppTab } from './Header';
 
 interface MobileBottomNavProps {
+  language?: 'en' | 'pt-BR';
   activeTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
+  language = 'en',
   activeTab,
   onSelectTab,
 }) => {
+  const tr = (en: string, pt: string) => language === 'pt-BR' ? pt : en;
   const tabs = [
     {
       id: 'ductulator' as const,
-      label: 'Duct',
+      label: tr("Duct", "Dutos"),
       sublabel: 'ASHRAE',
       icon: Wind,
     },
     {
       id: 'pipesizer' as const,
-      label: 'Hydronic',
+      label: tr("Hydronic", "Hidráulica"),
       sublabel: 'Darcy-W',
       icon: Droplets,
     },
     {
       id: 'network' as const,
-      label: 'Network',
-      sublabel: 'Builder',
+      label: tr("Network", "Rede"),
+      sublabel: tr("Builder", "Montagem"),
       icon: Network,
     },
     {
       id: 'boq' as const,
-      label: 'Report',
-      sublabel: 'Design/BOQ',
+      label: tr("Report", "Relatório"),
+      sublabel: tr("Design/BOQ", "Projeto/quantitativos"),
       icon: FileSpreadsheet,
     },
     {
       id: 'clear' as const,
-      label: 'Clear',
-      sublabel: 'Reset',
+      label: tr("Clear", "Limpar"),
+      sublabel: tr("Reset", "Redefinir"),
       icon: RotateCcw,
     },
   ];

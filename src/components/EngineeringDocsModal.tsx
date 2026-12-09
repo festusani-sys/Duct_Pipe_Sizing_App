@@ -6,11 +6,13 @@
 import React from 'react';
 
 interface EngineeringDocsModalProps {
+  language?: 'en' | 'pt-BR';
   isOpen: boolean;
   onClose: () => void;
 }
 
-export const EngineeringDocsModal: React.FC<EngineeringDocsModalProps> = ({ isOpen, onClose }) => {
+export const EngineeringDocsModal: React.FC<EngineeringDocsModalProps> = ({ language = 'en', isOpen, onClose }) => {
+  const tr = (en: string, pt: string) => language === 'pt-BR' ? pt : en;
   if (!isOpen) return null;
 
   return (
@@ -19,7 +21,7 @@ export const EngineeringDocsModal: React.FC<EngineeringDocsModalProps> = ({ isOp
         {/* Header */}
         <div className="p-5 border-b border-slate-200 flex items-center justify-between bg-slate-900 text-white rounded-t-xl shrink-0">
           <div>
-            <h2 className="text-base font-bold">EndyFlowCalc Engineering Standards &amp; Formulations</h2>
+            <h2 className="text-base font-bold">{tr("EndyFlowCalc Engineering Standards & Formulations", "Normas e formulações de engenharia EndyFlowCalc")}</h2>
             <p className="text-xs text-slate-300 mt-0.5">
               ASHRAE Fundamentals 2025/2026, SMACNA HVAC Standards, and Darcy-Weisbach Hydronic Reference
             </p>
@@ -43,10 +45,10 @@ export const EngineeringDocsModal: React.FC<EngineeringDocsModalProps> = ({ isOp
               In the equal friction method, ducts are sized to maintain a constant pressure drop per unit length (typically <strong>0.8 to 1.0 Pa/m</strong> or <strong>0.08 to 0.12 in.wg/100ft</strong> for comfort air conditioning).
             </p>
             <div className="p-3 bg-slate-50 border border-slate-200 rounded font-mono text-[11px] space-y-1">
-              <div><strong>Friction Gradient:</strong> ΔP_f / L = f · (1 / D) · (1/2 · ρ · V²) [Pa/m]</div>
-              <div><strong>Reynolds Number:</strong> Re = (V · D) / ν</div>
-              <div><strong>Colebrook-White Implicit Equation:</strong> 1/√f = -2 · log10( (ε / 3.7D) + 2.51 / (Re · √f) )</div>
-              <div><strong>Swamee-Jain Explicit Approximation:</strong> f = 0.25 / [ log10( (ε / 3.7D) + 5.74 / Re^0.9 ) ]²</div>
+              <div><strong>{tr("Friction Gradient:", "Gradiente de perda de carga:")}</strong> ΔP_f / L = f · (1 / D) · (1/2 · ρ · V²) [Pa/m]</div>
+              <div><strong>{tr("Reynolds Number:", "Número de Reynolds:")}</strong> Re = (V · D) / ν</div>
+              <div><strong>{tr("Colebrook-White Implicit Equation:", "Equação implícita de Colebrook-White:")}</strong> 1/√f = -2 · log10( (ε / 3.7D) + 2.51 / (Re · √f) )</div>
+              <div><strong>{tr("Swamee-Jain Explicit Approximation:", "Aproximação explícita de Swamee-Jain:")}</strong> f = 0.25 / [ log10( (ε / 3.7D) + 5.74 / Re^0.9 ) ]²</div>
             </div>
             <p className="text-slate-500">
               Galvanized steel absolute roughness ε is taken as 0.09 mm (0.0003 ft) according to ASHRAE Handbook Fundamentals.
@@ -96,9 +98,9 @@ export const EngineeringDocsModal: React.FC<EngineeringDocsModalProps> = ({ isOp
               For all hydronic water installations, frictional pressure loss is calculated through the rigorous Darcy-Weisbach formulation:
             </p>
             <div className="p-3 bg-slate-50 border border-slate-200 rounded font-mono text-[11px] space-y-1">
-              <div><strong>Head Loss:</strong> h_f = f · (L / D) · (V² / 2g) [meters of fluid]</div>
-              <div><strong>Pressure Drop:</strong> ΔP = ρ(T) · g · h_f [Pa]</div>
-              <div><strong>Minor Head Loss (Valves &amp; Fittings):</strong> h_minor = K · (V² / 2g)</div>
+              <div><strong>{tr("Head Loss:", "Perda de carga:")}</strong> h_f = f · (L / D) · (V² / 2g) [meters of fluid]</div>
+              <div><strong>{tr("Pressure Drop:", "Perda de pressão:")}</strong> ΔP = ρ(T) · g · h_f [Pa]</div>
+              <div><strong>{tr("Minor Head Loss (Valves & Fittings):", "Perda localizada (válvulas e conexões):")}</strong> h_minor = K · (V² / 2g)</div>
             </div>
             <p>
               Water density ρ(T) from 0°C to 100°C is evaluated via Tanaka et al.:
@@ -120,30 +122,30 @@ export const EngineeringDocsModal: React.FC<EngineeringDocsModalProps> = ({ isOp
               <table className="w-full text-left border border-slate-200 text-[11px]">
                 <thead className="bg-slate-100 font-bold text-slate-800">
                   <tr>
-                    <th className="p-2 border-b border-slate-200">Classification</th>
+                    <th className="p-2 border-b border-slate-200">{tr("Classification", "Classificação")}</th>
                     <th className="p-2 border-b border-slate-200">Max Duct Main (m/s / FPM)</th>
                     <th className="p-2 border-b border-slate-200">Max Duct Branch (m/s)</th>
                     <th className="p-2 border-b border-slate-200">Max Water Pipe (m/s / fps)</th>
-                    <th className="p-2 border-b border-slate-200">Design Noise Level</th>
+                    <th className="p-2 border-b border-slate-200">{tr("Design Noise Level", "Nível de ruído de projeto")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   <tr>
-                    <td className="p-2 font-semibold">Residential</td>
+                    <td className="p-2 font-semibold">{tr("Residential", "Residencial")}</td>
                     <td className="p-2 font-mono">4.5 m/s (~900 FPM)</td>
                     <td className="p-2 font-mono">3.5 m/s (~700 FPM)</td>
                     <td className="p-2 font-mono">1.2 m/s (~4.0 fps)</td>
                     <td className="p-2">NC 25 - 30 (Ultra Quiet)</td>
                   </tr>
                   <tr>
-                    <td className="p-2 font-semibold">Commercial</td>
+                    <td className="p-2 font-semibold">{tr("Commercial", "Comercial")}</td>
                     <td className="p-2 font-mono">7.5 m/s (~1500 FPM)</td>
                     <td className="p-2 font-mono">5.5 m/s (~1100 FPM)</td>
                     <td className="p-2 font-mono">2.1 m/s (~7.0 fps)</td>
                     <td className="p-2">NC 35 - 40 (ASHRAE Comfort)</td>
                   </tr>
                   <tr>
-                    <td className="p-2 font-semibold">Industrial</td>
+                    <td className="p-2 font-semibold">{tr("Industrial", "Industrial")}</td>
                     <td className="p-2 font-mono">12.0 m/s (~2400 FPM)</td>
                     <td className="p-2 font-mono">9.0 m/s (~1800 FPM)</td>
                     <td className="p-2 font-mono">3.0 m/s (~10.0 fps)</td>

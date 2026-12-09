@@ -235,7 +235,47 @@ export interface ReportOutputOptions {
   location?: string;
 }
 
+export type HvacSystemKind = 'supply' | 'return' | 'exhaust' | 'fresh_air' | 'chilled_water' | 'chilled_water_supply' | 'chilled_water_return' | 'hot_water' | 'other';
+export interface HvacSystemRecord {
+  id: string;
+  tag: string;
+  name: string;
+  kind: HvacSystemKind;
+  equipmentTag: string;
+  floor: string;
+}
+export interface EquipmentRecord {
+  id: string;
+  tag: string;
+  medium: 'air' | 'water';
+  type: string;
+  manufacturer: string;
+  model: string;
+  systemIds: string[];
+}
+export interface NetworkNode {
+  equipmentId?: string;
+  id: string;
+  systemId: string;
+  tag: string;
+  kind: 'equipment' | 'junction' | 'terminal' | 'boundary';
+}
+export interface NetworkLink {
+  fromNodeId: string;
+  toNodeId: string;
+}
 export interface ProjectSettings {
+  networkSectionTags?: Record<string,string>;
+  equipmentRegister?: EquipmentRecord[];
+  networkNodes?: NetworkNode[];
+  ductNetworkLinks?: Record<string, NetworkLink>;
+  pipeNetworkLinks?: Record<string, NetworkLink>;
+  hvacSystems?: HvacSystemRecord[];
+  ductSystemAssignments?: Record<string,string>;
+  pipeSystemAssignments?: Record<string,string>;
+  technicalResponsible?: string;
+  professionalRegistration?: string;
+  projectScope?: string;
   projectName: string;
   designerName: string;
   clientName?: string;

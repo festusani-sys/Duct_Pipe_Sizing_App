@@ -36,7 +36,7 @@ export const DEFAULT_APPROVAL_BLOCK: ReportApprovalBlock = {
 };
 
 export const DEFAULT_REPORT_OPTIONS: ReportOutputOptions = {
-  reportTitle: 'EndyFlowCalc Design Report',
+  reportTitle: 'JFlow Design Report',
   includeCoverHeader: true,
   includeMetadata: true,
   includeKpiSummary: true,
@@ -410,7 +410,7 @@ export function exportReportToPdf(
   const totalPipeHeadM = pipeSections.reduce((acc, s) => acc + s.totalHeadLossM, 0);
   const totalDuctWeightKg = ductSections.reduce((acc, s) => acc + s.sheetWeightKg, 0);
 
-  // 1. TOP HEADER BANNER: Exactly "EndyFlowCalc Design Report"
+  // 1. TOP HEADER BANNER: Exactly "JFlow Design Report"
   const bannerHeight = 30;
   doc.setFillColor(15, 23, 42); // slate-900
   doc.rect(0, 0, 210, bannerHeight, 'F');
@@ -419,11 +419,11 @@ export function exportReportToPdf(
   doc.setFillColor(37, 99, 235); // blue-600
   doc.rect(0, bannerHeight, 210, 1.5, 'F');
 
-  // Title exactly "EndyFlowCalc Design Report"
+  // Title exactly "JFlow Design Report"
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
-  doc.text('EndyFlowCalc Design Report', 14, 13);
+  doc.text('JFlow Design Report', 14, 13);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
@@ -888,7 +888,7 @@ export function exportReportToPdf(
     doc.setFontSize(7);
     doc.setTextColor(148, 163, 184);
     doc.text(
-      `EndyFlowCalc Design Report · ${settings.projectName || 'HVAC Design'} · Page ${i} of ${pageCount}`,
+      `JFlow Design Report · ${settings.projectName || 'HVAC Design'} · Page ${i} of ${pageCount}`,
       14,
       291
     );

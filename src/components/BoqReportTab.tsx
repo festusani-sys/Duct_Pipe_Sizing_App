@@ -11,6 +11,11 @@ import {
   ProjectSettings,
   ReportApprovalBlock,
   ReportOutputOptions,
+  HvacSystemRecord,
+  HvacSystemKind,
+  NetworkNode,
+  NetworkLink,
+  EquipmentRecord,
 } from '../types/hvac';
 import {
   generateBoqItems,
@@ -20,6 +25,7 @@ import {
   DEFAULT_APPROVAL_BLOCK,
   DEFAULT_REPORT_OPTIONS,
 } from '../utils/exportBoq';
+import { TechnicalReportPanel } from './TechnicalReportPanel';
 import { Units } from '../utils/fluidMechanics';
 import {
   FileDown,
@@ -39,6 +45,7 @@ import {
 } from 'lucide-react';
 
 interface BoqReportTabProps {
+  language?: 'en' | 'pt-BR';
   unitSystem: UnitSystem;
   ductSections: DuctSection[];
   pipeSections: PipeSection[];
@@ -46,12 +53,153 @@ interface BoqReportTabProps {
   onUpdateSettings: (settings: ProjectSettings) => void;
 }
 
-export const BoqReportTab: React.FC<BoqReportTabProps> = ({
+export const BoqReportTab: React.FC<BoqReportTabProps> = ({ language = 'en',
   ductSections,
   pipeSections,
   settings,
   onUpdateSettings,
 }) => {
+  const tr = (en: string, pt: string) => language === 'pt-BR' ? pt : en;
+  const systems = settings.hvacSystems ?? [];
+  const systemKinds: [HvacSystemKind,string][] = [
+    ['supply',tr('Supply air','Insuflamento')],['return',tr('Return air','Retorno')],['exhaust',tr('Exhaust','Exaustão')],['fresh_air',tr('Fresh air','Renovação de ar')],['chilled_water_supply',tr('Chilled Water - Supply','Água gelada - Avanço')],['chilled_water_return',tr('Chilled Water - Return','Água gelada - Retorno')],['hot_water',tr('Hot water','Água quente')],['other',tr('Other','Outro')]
+  ];
+  const [newSystemTag,setNewSystemTag] = useState('');
+  const [newSystemName,setNewSystemName] = useState('');
+  const [newSystemKind,setNewSystemKind] = useState<HvacSystemKind>('supply');
+  const [newEquipmentTag,setNewEquipmentTag] = useState('');
+  const [newFloor,setNewFloor] = useState('');
+  const [systemFilter,setSystemFilter] = useState('');
+  const isCompatible = (kind:HvacSystemKind, medium:'air'|'water') => kind==='other' || (medium==='water' ? ['chilled_water','chilled_water_supply','chilled_water_return','hot_water'].includes(kind) : !['chilled_water','chilled_water_supply','chilled_water_return','hot_water'].includes(kind));
+  const addSystem = () => {
+    const tag=newSystemTag.trim();
+    if(!tag || !newSystemName.trim() || systems.some(s=>s.tag.toLowerCase()===tag.toLowerCase()))return;
+    const item:HvacSystemRecord={id:crypto.randomUUID(),tag,name:newSystemName.trim(),kind:newSystemKind,equipmentTag:newEquipmentTag.trim(),floor:newFloor.trim()};
+    onUpdateSettings({...settings,hvacSystems:[...systems,item]});
+    setNewSystemTag('');setNewSystemName('');setNewEquipmentTag('');setNewFloor('');
+  };
+  const updateSystem = (id:string, patch:Partial<HvacSystemRecord>) => onUpdateSettings({...settings,hvacSystems:systems.map(s=>s.id===id?{...s,...patch}:s)});
+  const assignSystem = (medium:'air'|'water',id:string,value:string) => {
+    const key=medium==='air'?'ductSystemAssignments':'pipeSystemAssignments';
+    const next={...settings[key]};
+    if(value)next[id]=value;else delete next[id];
+    const linkKey=medium==='air'?'ductNetworkLinks':'pipeNetworkLinks';
+    const links={...settings[linkKey]};
+    if(settings[key]?.[id]!==value)delete links[id];
+    onUpdateSettings({...settings,[key]:next,[linkKey]:links});
+  };
+  const equipmentRegister=settings.equipmentRegister??[];
+  const equipmentTypes = {
+    air:[['ahu','Air Handling Unit (AHU)','Unidade de tratamento de ar (UTA)'],['doas','Dedicated Outdoor Air System (DOAS)','Unidade de tratamento de ar externo'],['fcu','Fan Coil Unit','Fan coil'],['ducted','Ducted Indoor Unit','Evaporadora dutada'],['centrifugal','Centrifugal Fan','Ventilador centrífugo'],['axial','Axial Fan','Ventilador axial'],['exhaust','Exhaust Fan','Exaustor'],['fresh','Fresh Air Fan','Ventilador de renovação'],['recovery','Heat Recovery Unit','Recuperador de calor'],['box','Ventilation Box','Caixa de ventilação'],['rtu','Rooftop Unit','Rooftop'],['ffu','Fan Filter Unit','FFU'],['vav','Variable Air Volume Unit','VAV'],['cav','Constant Air Volume Unit','CAV'],['other','Other','Outro']],
+    water:[['chiller','Chiller','Chiller'],['chwp','Chilled Water Pump','Bomba de água gelada'],['hwp','Hot Water Pump','Bomba de água quente'],['tower','Cooling Tower','Torre de resfriamento'],['hx','Heat Exchanger','Trocador de calor'],['buffer','Buffer Tank','Reservatório de inércia'],['expansion','Expansion Tank','Vaso de expansão'],['header','Hydraulic Header','Coletor hidráulico'],['boiler','Boiler','Caldeira'],['other','Other','Outro']]
+  };
+  const [eqMedium,setEqMedium]=useState<EquipmentRecord['medium']>('air');
+  const [eqType,setEqType]=useState('ahu');
+  const [eqTag,setEqTag]=useState('');
+  const [eqManufacturer,setEqManufacturer]=useState('');
+  const [eqModel,setEqModel]=useState('');
+  const [eqNodeId,setEqNodeId]=useState('');
+  const saveEquipment=(id:string,patch:Partial<EquipmentRecord>)=>onUpdateSettings({...settings,equipmentRegister:equipmentRegister.map(e=>e.id===id?{...e,...patch}:e)});
+  const [topologySystem,setTopologySystem] = useState('');
+  const [nodeTag,setNodeTag] = useState('');
+  const [nodeKind,setNodeKind] = useState<NetworkNode['kind']>('junction');
+  const activeSystem=systems.find(s=>s.id===topologySystem);
+  const nodes=(settings.networkNodes??[]).filter(n=>n.systemId===topologySystem);
+  const nodeKinds: [NetworkNode['kind'],string][] = [['equipment',tr('Equipment','Equipamento')],['junction',tr('Junction','Derivação / junção')],['terminal',tr('Terminal','Terminal')],['boundary',tr('System boundary','Limite do sistema')]];
+  const topologySections=[
+    ...ductSections.filter(s=>settings.ductSystemAssignments?.[s.id]===topologySystem).map(s=>({id:s.id,name:s.name,medium:'air' as const,flow:s.airflowM3h,link:settings.ductNetworkLinks?.[s.id]})),
+    ...pipeSections.filter(s=>settings.pipeSystemAssignments?.[s.id]===topologySystem).map(s=>({id:s.id,name:s.name,medium:'water' as const,flow:s.flowRateM3h,link:settings.pipeNetworkLinks?.[s.id]}))
+  ];
+  const validLink=(link:NetworkLink|undefined)=>!!link&&link.fromNodeId!==link.toNodeId&&nodes.some(n=>n.id===link.fromNodeId)&&nodes.some(n=>n.id===link.toNodeId);
+  const setLink=(medium:'air'|'water',id:string,field:keyof NetworkLink,value:string)=>{
+    const key=medium==='air'?'ductNetworkLinks':'pipeNetworkLinks';
+    const next={...settings[key]};
+    const current=next[id]??{fromNodeId:'',toNodeId:''};
+    const link={...current,[field]:value};
+    if(link.fromNodeId&&link.fromNodeId===link.toNodeId)return;
+    next[id]=link;
+    onUpdateSettings({...settings,[key]:next});
+  };
+  const [graphZoom,setGraphZoom]=useState(100);
+  const [graphSection,setGraphSection]=useState('');
+  const [quickNode,setQuickNode]=useState<{medium:'air'|'water';id:string;field:keyof NetworkLink}|null>(null);
+  const [quickTag,setQuickTag]=useState('');
+  const [quickKind,setQuickKind]=useState<NetworkNode['kind']>('junction');
+  const sectionTag=(medium:'air'|'water',id:string)=>settings.networkSectionTags?.[medium+':'+id]??(medium==='air'?'D-':'P-')+String((medium==='air'?ductSections:pipeSections).findIndex(s=>s.id===id)+1).padStart(3,'0');
+  const graphColor=({supply:'#B2FFD7',return:'#F5B8F8',exhaust:'#FDC4AF',fresh_air:'#E4D3DB',chilled_water_supply:'#0891b2',chilled_water_return:'#0d9488',hot_water:'#ea580c'} as Record<string,string>)[activeSystem?.kind??'']??'#64748b';
+  const graphEdges=topologySections.filter(s=>validLink(s.link));
+  const graphDepth=new Map(nodes.map(n=>[n.id,0]));
+  const graphDegrees=new Map(nodes.map(n=>[n.id,graphEdges.filter(e=>e.link!.toNodeId===n.id).length]));
+  const graphQueue=nodes.filter(n=>graphDegrees.get(n.id)===0).map(n=>n.id);
+  for(let i=0;i<graphQueue.length;i++){const id=graphQueue[i];for(const e of graphEdges.filter(e=>e.link!.fromNodeId===id)){const to=e.link!.toNodeId;graphDepth.set(to,Math.max(graphDepth.get(to)??0,(graphDepth.get(id)??0)+1));const d=graphDegrees.get(to)!-1;graphDegrees.set(to,d);if(d===0)graphQueue.push(to);}}
+  const graphCycle=graphQueue.length!==nodes.length;
+  const graphColumns=new Map<number,NetworkNode[]>();
+  for(const n of nodes){const d=graphCycle?0:graphDepth.get(n.id)??0;graphColumns.set(d,[...(graphColumns.get(d)??[]),n]);}
+  const graphWidth=Math.max(640,(Math.max(0,...graphColumns.keys())+1)*260);
+  const graphHeight=Math.max(180,Math.max(0,...Array.from(graphColumns.values()).map(a=>a.length))*100+40);
+  const graphPositions=new Map<string,{x:number;y:number}>();
+  for(const [d,ns] of graphColumns)ns.forEach((n,i)=>graphPositions.set(n.id,{x:80+d*260,y:graphHeight/2+(i-(ns.length-1)/2)*100}));
+  const createQuickNode=()=>{
+    if(!quickNode||!quickTag.trim()||nodes.some(n=>n.tag.toLowerCase()===quickTag.trim().toLowerCase()))return;
+    const id=crypto.randomUUID(),key=quickNode.medium==='air'?'ductNetworkLinks':'pipeNetworkLinks';
+    const links={...settings[key]},link=links[quickNode.id]??{fromNodeId:'',toNodeId:''};
+    links[quickNode.id]={...link,[quickNode.field]:id};
+    onUpdateSettings({...settings,networkNodes:[...(settings.networkNodes??[]),{id,systemId:topologySystem,tag:quickTag.trim(),kind:quickKind}],[key]:links});
+    setQuickNode(null);setQuickTag('');
+  };
+  const [criticalSystem,setCriticalSystem]=useState('');
+  const [flowTolerance,setFlowTolerance]=useState(2);
+  const calculateCriticalResult=(criticalSystem:string)=>{
+    const ns=(settings.networkNodes??[]).filter(n=>n.systemId===criticalSystem);
+    const edges=[
+      ...ductSections.filter(s=>settings.ductSystemAssignments?.[s.id]===criticalSystem).map(s=>({id:'air:'+s.id,name:s.name,medium:'air',flow:s.airflowM3h,loss:s.totalPressureDropPa,link:settings.ductNetworkLinks?.[s.id]})),
+      ...pipeSections.filter(s=>settings.pipeSystemAssignments?.[s.id]===criticalSystem).map(s=>({id:'water:'+s.id,name:s.name,medium:'water',flow:s.flowRateM3h,loss:s.totalHeadLossM,link:settings.pipeNetworkLinks?.[s.id]}))
+    ];
+    const errors:string[]=[];
+    const result={errors,edges,paths:[] as {start:string;end:string;loss:number;sections:string[];flow:number}[],balances:[] as {tag:string;incoming:number;outgoing:number;deviation:number}[],medium:edges[0]?.medium??'air'};
+    if(!criticalSystem)return result;
+    if(!edges.length){errors.push('empty');return result;}
+    if(edges.some(e=>e.medium!==result.medium)){errors.push('mixed');return result;}
+    const ids=new Set(ns.map(n=>n.id));
+    if(edges.some(e=>!e.link||!ids.has(e.link.fromNodeId)||!ids.has(e.link.toNodeId)||e.link.fromNodeId===e.link.toNodeId||!Number.isFinite(e.loss)||e.loss<0||!Number.isFinite(e.flow)||e.flow<=0)){errors.push('invalid');return result;}
+    const used=ns.filter(n=>edges.some(e=>e.link!.fromNodeId===n.id||e.link!.toNodeId===n.id));
+    if(used.length!==ns.length)errors.push('unused');
+    const incoming=(id:string)=>edges.filter(e=>e.link!.toNodeId===id);
+    const outgoing=(id:string)=>edges.filter(e=>e.link!.fromNodeId===id);
+    const roots=used.filter(n=>!incoming(n.id).length);
+    const ends=used.filter(n=>!outgoing(n.id).length);
+    const degrees=new Map(used.map(n=>[n.id,incoming(n.id).length]));
+    const queue=roots.map(n=>n.id),order:string[]=[];
+    for(let i=0;i<queue.length;i++){const id=queue[i];order.push(id);for(const e of outgoing(id)){const to=e.link!.toNodeId;const d=degrees.get(to)!-1;degrees.set(to,d);if(d===0)queue.push(to);}}
+    if(order.length!==used.length){errors.push('cycle');return result;}
+    const visited=new Set<string>();const walk=[used[0].id];for(let i=0;i<walk.length;i++){const id=walk[i];if(visited.has(id))continue;visited.add(id);for(const e of [...incoming(id),...outgoing(id)]){const other=e.link!.fromNodeId===id?e.link!.toNodeId:e.link!.fromNodeId;if(!visited.has(other))walk.push(other);}}
+    if(visited.size!==used.length)errors.push('disconnected');
+    if(roots.length!==1&&ends.length!==1)errors.push('multiple');
+    if([...roots,...ends].some(n=>n.kind==='junction'))errors.push('boundary');
+    for(const n of used){const ins=incoming(n.id),outs=outgoing(n.id);if(!ins.length||!outs.length)continue;const a=ins.reduce((s,e)=>s+e.flow,0),b=outs.reduce((s,e)=>s+e.flow,0);const deviation=100*Math.abs(a-b)/Math.max(a,b);result.balances.push({tag:n.tag,incoming:a,outgoing:b,deviation});if(deviation>flowTolerance&&!errors.includes('balance'))errors.push('balance');}
+    if(errors.length)return result;
+    for(const root of roots){
+      const best=new Map<string,{loss:number;sections:string[];flow:number}>();
+      best.set(root.id,{loss:0,sections:[],flow:0});
+      for(const id of order){const prev=best.get(id);if(!prev)continue;for(const e of outgoing(id)){const to=e.link!.toNodeId,loss=prev.loss+e.loss;if(!best.has(to)||loss>best.get(to)!.loss)best.set(to,{loss,sections:[...prev.sections,e.name],flow:e.flow});}}
+      for(const end of ends){const p=best.get(end.id);if(p)result.paths.push({start:root.tag,end:end.tag,...p,flow:roots.length>1?outgoing(root.id).reduce((s,e)=>s+e.flow,0):p.flow});}
+    }
+    result.paths.sort((a,b)=>b.loss-a.loss);
+    return result;
+  };
+  const criticalResult=useMemo(()=>calculateCriticalResult(criticalSystem),[criticalSystem,flowTolerance,settings,ductSections,pipeSections]);
+  const [reportTab, setReportTab] = useState('project');
+  const reportTabs = [
+    ['project',tr('Project','Projeto')],
+    ['systems',tr('HVAC Systems','Sistemas HVAC')],
+    ['topology',tr('Network Topology','Topologia da rede')],
+    ['calculations',tr('Calculation Report','Memorial de cálculo')],
+    ['equipment',tr('Equipment','Equipamentos')],
+    ['fabrication',tr('TDC Fabrication','Fabricação TDC')],
+    ['quantities',tr('Quantity Takeoff','Quantitativos')],
+    ['budget',tr('Cost Estimate','Orçamento')],
+    ['report',tr('Report','Relatório')]
+  ];
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [showCostSettingsModal, setShowCostSettingsModal] = useState(false);
@@ -221,6 +369,140 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
         className="hidden"
       />
 
+      <div className="print:hidden space-y-4">
+        <header className="bg-slate-900 text-white rounded-xl p-5">
+          <p className="text-xs text-slate-300">HVAC &amp; Hydronic Engineering</p>
+          <h1 className="text-xl font-bold">EndyFlowCalc</h1>
+          <p className="text-sm">{tr('Calculation Report & Quantity Takeoff','Memorial de cálculo e quantitativos')}</p>
+        </header>
+        <nav aria-label={tr('Report sections','Seções do relatório')} className="flex flex-wrap gap-2">
+          {reportTabs.map(([id,label])=><button key={id} type="button" aria-pressed={reportTab===id} onClick={()=>setReportTab(id)} className={`px-3 py-2 text-xs font-semibold rounded border ${reportTab===id?'bg-blue-600 text-white border-blue-600':'bg-white text-slate-700 border-slate-200'}`}>{label}</button>)}
+        </nav>
+        {reportTab==='project' ? <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <h2 className="font-bold text-slate-900">{tr('Project Identification','Identificação do projeto')}</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {([
+              ['projectName',tr('Project name','Nome do projeto')],
+              ['clientName',tr('Client / Owner','Cliente / contratante')],
+              ['projectNumber',tr('Project number','Código do projeto')],
+              ['revision',tr('Revision','Revisão')],
+              ['location',tr('Project location','Local da obra')],
+              ['designerName',tr('Lead designer','Projetista responsável')],
+              ['technicalResponsible',tr('Responsible professional','Responsável técnico')],
+              ['professionalRegistration',tr('Professional registration (CREA / CFT)','Registro profissional (CREA / CFT)')]
+            ] as const).map(([key,label])=><label key={key} className="text-xs font-medium text-slate-700">{label}<input className="block w-full border border-slate-300 rounded p-2 mt-1" value={settings[key]??''} onChange={e=>onUpdateSettings({...settings,[key]:e.target.value})}/></label>)}
+          </div>
+          <label className="block text-xs font-medium text-slate-700">{tr('Project scope and description','Descrição e escopo do projeto')}<textarea rows={4} className="block w-full border border-slate-300 rounded p-2 mt-1" value={settings.projectScope??''} onChange={e=>onUpdateSettings({...settings,projectScope:e.target.value})}/></label>
+          <div className="flex items-center gap-3 flex-wrap">
+            {settings.companyLogo && <img src={settings.companyLogo} alt={tr('Company logo','Logotipo da empresa')} className="max-h-20 max-w-40 object-contain"/>}
+            <button type="button" className="border rounded px-3 py-2 text-xs" onClick={()=>fileInputRef.current?.click()}>{tr('Upload company logo','Inserir logotipo da empresa')}</button>
+            {settings.companyLogo && <button type="button" className="border rounded px-3 py-2 text-xs" onClick={handleRemoveLogo}>{tr('Remove logo','Remover logotipo')}</button>}
+            {logoUploadError && <span className="text-xs text-red-700">{logoUploadError}</span>}
+          </div>
+        </section> : reportTab==='systems' ? <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-5">
+          <h2 className="font-bold text-slate-900">{tr('HVAC System Register','Cadastro de sistemas HVAC')}</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+            <label>TAG<input className="block w-full border rounded p-2" value={newSystemTag} onChange={e=>setNewSystemTag(e.target.value)} placeholder="INS-01"/></label>
+            <label>{tr('System name','Nome do sistema')}<input className="block w-full border rounded p-2" value={newSystemName} onChange={e=>setNewSystemName(e.target.value)}/></label>
+            <label>{tr('System type','Tipo de sistema')}<select className="block w-full border rounded p-2" value={newSystemKind} onChange={e=>setNewSystemKind(e.target.value as HvacSystemKind)}>{systemKinds.map(([k,n])=><option key={k} value={k}>{n}</option>)}</select></label>
+            <label>{tr('Equipment TAG','TAG do equipamento')}<input className="block w-full border rounded p-2" value={newEquipmentTag} onChange={e=>setNewEquipmentTag(e.target.value)}/></label>
+            <label>{tr('Floor / zone','Pavimento / zona')}<input className="block w-full border rounded p-2" value={newFloor} onChange={e=>setNewFloor(e.target.value)}/></label>
+          </div>
+          <button type="button" className="bg-blue-600 text-white rounded px-3 py-2 text-xs disabled:opacity-50" disabled={!newSystemTag.trim()||!newSystemName.trim()||systems.some(s=>s.tag.toLowerCase()===newSystemTag.trim().toLowerCase())} onClick={addSystem}>{tr('Add system','Adicionar sistema')}</button>
+          <div className="overflow-x-auto"><table className="w-full text-xs text-left"><thead className="bg-slate-100"><tr>{['TAG',tr('Name','Nome'),tr('Type','Tipo'),tr('Equipment','Equipamento'),tr('Floor','Pavimento'),tr('Sections','Trechos'),tr('Action','Ação')].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{systems.map(s=>{
+            const count=ductSections.filter(d=>settings.ductSystemAssignments?.[d.id]===s.id).length+pipeSections.filter(d=>settings.pipeSystemAssignments?.[d.id]===s.id).length;
+            return <tr key={s.id} className="border-b"><td className="p-2">{s.tag}</td><td><input className="border rounded p-1 w-32" value={s.name} onChange={e=>updateSystem(s.id,{name:e.target.value})}/></td><td>{systemKinds.find(([k])=>k===s.kind)?.[1] ?? (s.kind==='chilled_water'?tr('Chilled water (legacy)','Água gelada (anterior)'):s.kind)}</td><td><input className="border rounded p-1 w-24" value={s.equipmentTag} onChange={e=>updateSystem(s.id,{equipmentTag:e.target.value})}/></td><td><input className="border rounded p-1 w-24" value={s.floor} onChange={e=>updateSystem(s.id,{floor:e.target.value})}/></td><td>{count}</td><td><button type="button" disabled={count>0||equipmentRegister.some(e=>e.systemIds.includes(s.id))||(settings.networkNodes??[]).some(n=>n.systemId===s.id)} className="text-red-700 disabled:opacity-30" onClick={()=>{const d=Object.fromEntries(Object.entries(settings.ductSystemAssignments??{}).filter(([,v])=>v!==s.id));const p=Object.fromEntries(Object.entries(settings.pipeSystemAssignments??{}).filter(([,v])=>v!==s.id));onUpdateSettings({...settings,hvacSystems:systems.filter(x=>x.id!==s.id),ductSystemAssignments:d,pipeSystemAssignments:p});if(systemFilter===s.id)setSystemFilter('');}}>{tr('Remove','Remover')}</button></td></tr>;
+          })}</tbody></table></div>
+          <h3 className="font-semibold">{tr('Assign network sections','Vincular trechos da rede')}</h3>
+          <label className="text-xs">{tr('Filter','Filtrar')}<select className="ml-2 border rounded p-1" value={systemFilter} onChange={e=>setSystemFilter(e.target.value)}><option value="">{tr('All sections','Todos os trechos')}</option><option value="unassigned">{tr('Unassigned','Sem sistema')}</option>{systems.map(s=><option key={s.id} value={s.id}>{s.tag}</option>)}</select></label>
+          <div className="overflow-x-auto"><table className="w-full text-xs text-left"><thead className="bg-slate-100"><tr>{[tr('Section','Trecho'),tr('Medium','Fluido'),tr('Flow (m³/h)','Vazão (m³/h)'),tr('Length (m)','Comprimento (m)'),tr('System','Sistema')].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{[
+            ...ductSections.map(s=>({id:s.id,name:s.name,medium:'air' as const,flow:s.airflowM3h,length:s.lengthM,assigned:settings.ductSystemAssignments?.[s.id]??''})),
+            ...pipeSections.map(s=>({id:s.id,name:s.name,medium:'water' as const,flow:s.flowRateM3h,length:s.lengthM,assigned:settings.pipeSystemAssignments?.[s.id]??''}))
+          ].filter(s=>!systemFilter||(systemFilter==='unassigned'?!s.assigned:s.assigned===systemFilter)).map(s=><tr key={s.medium+':'+s.id} className="border-b"><td className="p-2">{s.name}</td><td>{s.medium==='air'?tr('Air','Ar'):tr('Water','Água')}</td><td>{s.flow.toFixed(2)}</td><td>{s.length.toFixed(2)}</td><td><select className="border rounded p-1" value={s.assigned} onChange={e=>assignSystem(s.medium,s.id,e.target.value)}><option value="">{tr('Unassigned','Sem sistema')}</option>{systems.filter(x=>isCompatible(x.kind,s.medium)).map(x=><option key={x.id} value={x.id}>{x.tag} — {x.name}</option>)}</select></td></tr>)}</tbody></table></div>
+          <p className="text-xs text-slate-500">{tr('Assignments do not change sizing calculations. System flow and critical path require network topology in the next stage.','Os vínculos não alteram os cálculos de dimensionamento. A vazão do sistema e o caminho crítico dependem da topologia da rede na próxima etapa.')}</p>
+        </section> : reportTab==='topology' ? <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <h2 className="font-bold text-slate-900">{tr('Network Topology','Topologia da rede')}</h2>
+          <label className="block text-xs">{tr('System','Sistema')}<select className="block border rounded p-2 mt-1 w-full" value={topologySystem} onChange={e=>{setTopologySystem(e.target.value);setNodeTag('');setEqNodeId('');setQuickNode(null);setGraphSection('');}}><option value="">{tr('Select a system','Selecione um sistema')}</option>{systems.map(s=><option key={s.id} value={s.id}>{s.tag} — {s.name}</option>)}</select></label>
+          {!activeSystem ? <p className="text-sm text-slate-500">{tr('Create and assign systems in HVAC Systems first.','Cadastre os sistemas e vincule os trechos primeiro em Sistemas HVAC.')}</p> : <>
+            <h3 className="font-semibold">{tr('Network nodes','Nós da rede')}</h3>
+            <div className="flex flex-wrap items-end gap-3 text-xs">
+              <label>TAG<input className="block border rounded p-2" value={nodeTag} onChange={e=>setNodeTag(e.target.value)} placeholder="N-01"/></label>
+              <label>{tr('Node type','Tipo de nó')}<select className="block border rounded p-2" value={nodeKind} onChange={e=>{setNodeKind(e.target.value as NetworkNode['kind']);setEqNodeId('');}}>{nodeKinds.map(([k,n])=><option key={k} value={k}>{n}</option>)}</select></label>
+              {nodeKind==='equipment'&&<label>{tr('Registered equipment','Equipamento cadastrado')}<select className="block border rounded p-2" value={eqNodeId} onChange={e=>{setEqNodeId(e.target.value);const item=equipmentRegister.find(x=>x.id===e.target.value);if(item)setNodeTag(item.tag);}}><option value="">{tr('Manual TAG','TAG manual')}</option>{equipmentRegister.filter(e=>e.systemIds.includes(topologySystem)).map(e=><option key={e.id} value={e.id}>{e.tag}</option>)}</select></label>}
+              <button type="button" className="bg-blue-600 text-white rounded px-3 py-2 disabled:opacity-50" disabled={!nodeTag.trim()||nodes.some(n=>n.tag.toLowerCase()===nodeTag.trim().toLowerCase())||(nodeKind==='equipment'&&!!eqNodeId&&!equipmentRegister.some(e=>e.id===eqNodeId&&e.systemIds.includes(topologySystem)))} onClick={()=>{onUpdateSettings({...settings,networkNodes:[...(settings.networkNodes??[]),{id:crypto.randomUUID(),systemId:topologySystem,tag:nodeTag.trim(),kind:nodeKind,equipmentId:nodeKind==='equipment'&&eqNodeId?eqNodeId:undefined}]});setNodeTag('');setEqNodeId('');}}>{tr('Add node','Adicionar nó')}</button>
+            </div>
+            <div className="flex flex-wrap gap-2">{nodes.map(n=><div key={n.id} className="border rounded p-2 text-xs flex gap-2 items-center"><strong>{n.tag}</strong>{nodeKinds.find(([k])=>k===n.kind)?.[1]}<button type="button" className="text-red-700 disabled:opacity-30" disabled={[...Object.values(settings.ductNetworkLinks??{}),...Object.values(settings.pipeNetworkLinks??{})].some(l=>l.fromNodeId===n.id||l.toNodeId===n.id)} onClick={()=>onUpdateSettings({...settings,networkNodes:(settings.networkNodes??[]).filter(x=>x.id!==n.id)})}>{tr('Remove','Remover')}</button></div>)}</div>
+            <div className="rounded border border-slate-200 bg-slate-50 p-3 space-y-2">
+              <strong className="text-sm">{tr('How to configure the network','Como configurar a rede')}</strong>
+              <p className="text-xs">{tr('1. Create equipment, junction and terminal nodes. 2. Assign each section origin and destination in flow direction. 3. Review the diagram and open Calculation Report to validate.','1. Crie os nós de equipamento, junção e terminal. 2. Defina origem e destino de cada trecho no sentido do fluxo. 3. Confira o diagrama e abra Memorial de cálculo para validar.')}</p>
+            </div>
+            <div className="border rounded-xl p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{tr('Automatic network diagram','Diagrama automático da rede')}</h3><label className="text-xs">Zoom <input type="range" min="50" max="150" step="10" value={graphZoom} onChange={e=>setGraphZoom(Number(e.target.value))}/> {graphZoom}%</label></div>
+              <p className="text-xs text-slate-500">{tr('Logical connectivity, not physical geometry. Select a section in the diagram to edit its connections below.','Conectividade lógica, não geometria física. Selecione um trecho no diagrama para editar suas conexões abaixo.')}</p>
+              {graphCycle?<p className="text-xs text-red-700">{tr('Cycle detected. Correct connections to display the directed layout.','Ciclo detectado. Corrija as conexões para exibir o diagrama direcionado.')}</p>:nodes.length===0?<p className="text-xs">{tr('Add nodes to begin.','Adicione nós para começar.')}</p>:<div className="overflow-auto max-h-[520px]"><svg width={graphWidth*graphZoom/100} height={graphHeight*graphZoom/100} viewBox={`0 0 ${graphWidth} ${graphHeight}`} role="img" aria-label={tr('Network connectivity diagram','Diagrama de conectividade da rede')}>
+                <defs><marker id="network-flow-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill={graphColor} stroke="#475569" strokeWidth="0.7"/></marker></defs>
+                {graphEdges.map(e=>{const a=graphPositions.get(e.link!.fromNodeId)!,b=graphPositions.get(e.link!.toNodeId)!,key=e.medium+':'+e.id;const d=`M${a.x+58} ${a.y} C${a.x+120} ${a.y},${b.x-120} ${b.y},${b.x-60} ${b.y}`;return <g key={key} onClick={()=>setGraphSection(key)} className="cursor-pointer"><path d={d} stroke="transparent" strokeWidth="20" fill="none"/><path d={d} stroke="#475569" strokeWidth={graphSection===key?10:8} fill="none"/><path d={d} stroke={graphColor} strokeWidth={graphSection===key?7:5} fill="none" markerEnd="url(#network-flow-arrow)"/><text x={(a.x+b.x)/2} y={(a.y+b.y)/2-9} fontSize="11" textAnchor="middle" fill="#334155" stroke="white" strokeWidth="4" paintOrder="stroke">{sectionTag(e.medium,e.id)} · {e.flow.toFixed(0)} m³/h</text></g>;})}
+                {nodes.map(n=>{const p=graphPositions.get(n.id)!;return <g key={n.id}><rect x={p.x-58} y={p.y-24} width="116" height="48" rx={n.kind==='junction'?18:5} fill={n.kind==='junction'?'#fef3c7':graphColor} stroke="#475569"/><text x={p.x} y={p.y-3} textAnchor="middle" fontSize="12" fontWeight="bold" fill="#0f172a">{n.tag}</text><text x={p.x} y={p.y+12} textAnchor="middle" fontSize="10" fill="#475569">{nodeKinds.find(([k])=>k===n.kind)?.[1]}</text></g>;})}
+              </svg></div>}
+              <p className="text-xs text-slate-500">{topologySections.length-graphEdges.length} {tr('incomplete sections not drawn','trechos incompletos não desenhados')}</p>
+            </div>
+            <h3 className="font-semibold">{tr('Directed section connections','Conexões direcionadas dos trechos')}</h3>
+            {quickNode&&<div className="border rounded p-3 flex flex-wrap gap-2 items-end text-xs"><label>TAG<input className="block border rounded p-2" value={quickTag} onChange={e=>setQuickTag(e.target.value)}/></label><label>{tr('Node type','Tipo de nó')}<select className="block border rounded p-2" value={quickKind} onChange={e=>setQuickKind(e.target.value as NetworkNode['kind'])}>{nodeKinds.map(([k,n])=><option key={k} value={k}>{n}</option>)}</select></label><button type="button" className="bg-blue-600 text-white rounded p-2 disabled:opacity-50" disabled={!quickTag.trim()||nodes.some(n=>n.tag.toLowerCase()===quickTag.trim().toLowerCase())} onClick={createQuickNode}>{tr('Create and connect','Criar e conectar')}</button><button type="button" onClick={()=>setQuickNode(null)}>{tr('Cancel','Cancelar')}</button></div>}
+            <p className="text-xs text-slate-500">{tr('Set origin and destination in the actual flow direction. A junction is shared by all connected sections.','Defina origem e destino no sentido real do fluxo. Uma junção é compartilhada pelos trechos conectados.')}</p>
+            <div className="overflow-x-auto"><table className="w-full text-xs text-left"><thead className="bg-slate-100"><tr>{[tr('Section','Trecho'),tr('Flow (m³/h)','Vazão (m³/h)'),tr('From','Origem'),tr('To','Destino'),tr('Status','Situação')].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{topologySections.map(s=><tr key={s.medium+':'+s.id} className={graphSection===s.medium+':'+s.id?'border-b bg-blue-50':'border-b'}><td className="p-2"><input aria-label="TAG" className="border rounded p-1 w-24 mr-2" value={sectionTag(s.medium,s.id)} onChange={e=>onUpdateSettings({...settings,networkSectionTags:{...settings.networkSectionTags,[s.medium+':'+s.id]:e.target.value}})}/>{s.name}</td><td>{s.flow.toFixed(2)}</td>{(['fromNodeId','toNodeId'] as const).map(field=><td key={field}><select className="border rounded p-1" value={nodes.some(n=>n.id===s.link?.[field])?s.link?.[field]??'':''} onChange={e=>setLink(s.medium,s.id,field,e.target.value)}><option value="">—</option>{nodes.filter(n=>n.id!==s.link?.[field==='fromNodeId'?'toNodeId':'fromNodeId']).map(n=><option key={n.id} value={n.id}>{n.tag}</option>)}</select><button type="button" className="ml-1 text-blue-700" title={tr('Create node','Criar nó')} onClick={()=>{setQuickNode({medium:s.medium,id:s.id,field});setQuickTag('');setQuickKind('junction');}}>+</button></td>)}<td className={validLink(s.link)?'text-emerald-700':'text-amber-700'}>{validLink(s.link)?tr('Linked','Vinculado'):tr('Incomplete','Incompleto')}</td></tr>)}</tbody></table></div>
+            <p className="text-sm">{topologySections.filter(s=>validLink(s.link)).length} / {topologySections.length} {tr('sections linked','trechos vinculados')}</p>
+            <p className="text-xs text-amber-700">{tr('Link completeness does not certify network connectivity, flow balance or critical path. Open Calculation Report to run these checks.','O preenchimento dos vínculos não certifica conectividade, balanço de vazão ou caminho crítico. Abra Memorial de cálculo para executar essas verificações.')}</p>
+          </>}
+        </section> : reportTab==='equipment' ? <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <h2 className="font-bold">{tr('Central Equipment Register','Cadastro centralizado de equipamentos')}</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+            <label>{tr('Category','Categoria')}<select className="block w-full border rounded p-2" value={eqMedium} onChange={e=>{const m=e.target.value as EquipmentRecord['medium'];setEqMedium(m);setEqType(equipmentTypes[m][0][0]);}}><option value="air">{tr('Airside','Aeráulico')}</option><option value="water">{tr('Hydronic','Hidráulico')}</option></select></label>
+            <label>{tr('Equipment type','Tipo de equipamento')}<select className="block w-full border rounded p-2" value={eqType} onChange={e=>setEqType(e.target.value)}>{equipmentTypes[eqMedium].map(([id,en,pt])=><option key={id} value={id}>{tr(en,pt)}</option>)}</select></label>
+            <label>TAG<input className="block w-full border rounded p-2" value={eqTag} onChange={e=>setEqTag(e.target.value)}/></label>
+            <label>{tr('Manufacturer','Fabricante')}<input className="block w-full border rounded p-2" value={eqManufacturer} onChange={e=>setEqManufacturer(e.target.value)}/></label>
+            <label>{tr('Model','Modelo')}<input className="block w-full border rounded p-2" value={eqModel} onChange={e=>setEqModel(e.target.value)}/></label>
+          </div>
+          <button type="button" className="bg-blue-600 text-white rounded px-3 py-2 text-xs disabled:opacity-50" disabled={!eqTag.trim()||equipmentRegister.some(e=>e.tag.toLowerCase()===eqTag.trim().toLowerCase())} onClick={()=>{onUpdateSettings({...settings,equipmentRegister:[...equipmentRegister,{id:crypto.randomUUID(),tag:eqTag.trim(),medium:eqMedium,type:eqType,manufacturer:eqManufacturer.trim(),model:eqModel.trim(),systemIds:[]}]});setEqTag('');setEqManufacturer('');setEqModel('');}}>{tr('Add equipment','Adicionar equipamento')}</button>
+          {equipmentRegister.map(e=>{const t=equipmentTypes[e.medium].find(x=>x[0]===e.type);return <div key={e.id} className="border rounded p-3 space-y-2 text-xs">
+            <div className="flex justify-between"><strong>{e.tag} — {t?tr(t[1],t[2]):e.type}</strong><button type="button" className="text-red-700 disabled:opacity-30" disabled={e.systemIds.length>0||(settings.networkNodes??[]).some(n=>n.equipmentId===e.id)} onClick={()=>onUpdateSettings({...settings,equipmentRegister:equipmentRegister.filter(x=>x.id!==e.id)})}>{tr('Remove','Remover')}</button></div>
+            <div className="grid grid-cols-2 gap-2"><label>{tr('Manufacturer','Fabricante')}<input className="block border rounded p-1 w-full" value={e.manufacturer} onChange={v=>saveEquipment(e.id,{manufacturer:v.target.value})}/></label><label>{tr('Model','Modelo')}<input className="block border rounded p-1 w-full" value={e.model} onChange={v=>saveEquipment(e.id,{model:v.target.value})}/></label></div>
+            <p className="font-semibold">{tr('Linked HVAC systems','Sistemas HVAC vinculados')}</p>
+            <div className="flex flex-wrap gap-3">{systems.map(s=><label key={s.id}><input type="checkbox" checked={e.systemIds.includes(s.id)} disabled={e.systemIds.includes(s.id)&&(settings.networkNodes??[]).some(n=>n.systemId===s.id&&n.equipmentId===e.id)} onChange={v=>saveEquipment(e.id,{systemIds:v.target.checked?[...e.systemIds,s.id]:e.systemIds.filter(id=>id!==s.id)})}/> {s.tag} — {s.name}</label>)}</div>
+          </div>;})}
+          <p className="text-xs text-slate-500">{tr('Equipment can serve air and water systems. Connections and performance must be verified separately.','Um equipamento pode atender sistemas de ar e água. As conexões e o desempenho devem ser verificados separadamente.')}</p>
+        </section> : reportTab==='calculations' ? <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <h2 className="font-bold">{tr('Critical Path Calculation','Cálculo do caminho crítico')}</h2>
+          <div className="grid sm:grid-cols-2 gap-3 text-xs">
+            <label>{tr('System','Sistema')}<select className="block w-full border rounded p-2" value={criticalSystem} onChange={e=>setCriticalSystem(e.target.value)}><option value="">{tr('Select a system','Selecione um sistema')}</option>{systems.map(s=><option key={s.id} value={s.id}>{s.tag} — {s.name}</option>)}</select></label>
+            <label>{tr('Flow balance tolerance (%)','Tolerância de balanço de vazão (%)')}<input type="number" min="0" max="10" step="0.5" className="block w-full border rounded p-2" value={flowTolerance} onChange={e=>setFlowTolerance(Math.min(10,Math.max(0,Number(e.target.value)||0)))}/></label>
+          </div>
+          {criticalSystem&&<>
+            {criticalResult.errors.map(code=><p key={code} className="text-xs text-red-700">{({
+              empty:tr('No assigned sections.','Nenhum trecho vinculado.'),
+              mixed:tr('Air and water cannot share a calculation.','Ar e água não podem compartilhar um cálculo.'),
+              invalid:tr('Incomplete connections or invalid flow/loss.','Conexões incompletas ou vazão/perda inválida.'),
+              unused:tr('Unused network nodes.','Existem nós sem conexão.'),
+              cycle:tr('Directed cycle detected; loop analysis is not supported.','Ciclo direcionado detectado; análise de malhas não suportada.'),
+              disconnected:tr('Disconnected network.','Rede desconectada.'),
+              multiple:tr('Multiple sources and sinks require separate network analysis.','Múltiplas origens e destinos exigem análise separada.'),
+              boundary:tr('A junction cannot be an open network endpoint.','Uma junção não pode ser uma extremidade aberta.'),
+              balance:tr('Flow imbalance exceeds tolerance.','Desequilíbrio de vazão acima da tolerância.')
+            } as Record<string,string>)[code]}</p>)}
+            {criticalResult.balances.length>0&&<div className="overflow-x-auto"><table className="w-full text-xs text-left"><thead><tr>{[tr('Node','Nó'),tr('In (m³/h)','Entrada (m³/h)'),tr('Out (m³/h)','Saída (m³/h)'),tr('Deviation','Desvio')].map(x=><th key={x} className="p-2">{x}</th>)}</tr></thead><tbody>{criticalResult.balances.map(b=><tr key={b.tag} className="border-t"><td>{b.tag}</td><td>{b.incoming.toFixed(2)}</td><td>{b.outgoing.toFixed(2)}</td><td className={b.deviation>flowTolerance?'text-red-700':'text-emerald-700'}>{b.deviation.toFixed(2)}%</td></tr>)}</tbody></table></div>}
+            {criticalResult.paths.length>0&&<>
+              <div className="bg-blue-50 rounded p-4"><p className="text-xs">{tr('Maximum calculated path loss','Maior perda de carga calculada no percurso')}</p><strong className="text-2xl">{criticalResult.paths[0].loss.toFixed(2)} {criticalResult.medium==='air'?'Pa':'m'}</strong><p className="text-xs">{criticalResult.paths[0].start} → {criticalResult.paths[0].end}</p></div>
+              <div className="overflow-x-auto"><table className="w-full text-xs text-left"><thead><tr>{[tr('Route','Percurso'),tr('Sections','Trechos'),tr('Endpoint flow (m³/h)','Vazão na extremidade (m³/h)'),tr('Loss','Perda')].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{criticalResult.paths.map((p,i)=><tr key={i} className="border-t"><td>{p.start} → {p.end}</td><td>{p.sections.join(' → ')}</td><td>{p.flow.toFixed(2)}</td><td>{p.loss.toFixed(2)} {criticalResult.medium==='air'?'Pa':'m'}</td></tr>)}</tbody></table></div>
+            </>}
+            <p className="text-xs text-amber-700">{tr('Uses existing section losses only. Hydraulic results are partial path losses, not complete pump head. Equipment losses, static elevation where applicable, and supply/return circuit pairing are not included automatically.','Utiliza apenas as perdas existentes dos trechos. Resultados hidráulicos são perdas parciais do percurso, não altura manométrica completa. Perdas de equipamentos, desnível quando aplicável e pareamento avanço/retorno não são incluídos automaticamente.')}</p>
+          </>}
+        </section> : reportTab!=='report' ? <section className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-3">
+          <h2 className="font-bold text-slate-900">{reportTabs.find(([id])=>id===reportTab)?.[1]}</h2>
+          <p className="text-sm text-slate-500">{tr('Reserved for the next development stages. Existing calculations and exports remain available in Report.','Área reservada para as próximas etapas de desenvolvimento. Os cálculos e exportações existentes continuam disponíveis em Relatório.')}</p>
+          <button type="button" className="border rounded px-3 py-2 text-xs" onClick={()=>setReportTab('report')}>{tr('Open existing report','Abrir relatório existente')}</button>
+        </section> : null}
+      </div>
+      {reportTab==='report' && <TechnicalReportPanel settings={settings} ducts={ductSections} pipes={pipeSections} language={language} tolerance={flowTolerance} analyze={calculateCriticalResult} tag={sectionTag}/>}
+      <div className="hidden print:block">
       {/* Top Header & Report Controls */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -250,7 +532,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
               title="Customize project name, signatories, logo, and report content"
             >
               <Sliders className="w-3.5 h-3.5 text-blue-600" />
-              <span>Report Options &amp; Approvals</span>
+              <span>{tr("Report Options & Approvals", "Opções do relatório e aprovações")}</span>
             </button>
 
             <button
@@ -259,7 +541,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
               className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors cursor-pointer"
               title="Set rates for sheet metal, insulation, and labor"
             >
-              <span>Unit Rates</span>
+              <span>{tr("Unit Rates", "Preços unitários")}</span>
             </button>
 
             <div className="flex items-center gap-1.5">
@@ -270,7 +552,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                 title="Export Bill of Quantities takeoff to CSV spreadsheet"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                <span>BOQ CSV</span>
+                <span>{tr("BOQ CSV", "Quantitativos CSV")}</span>
               </button>
 
               <button
@@ -280,7 +562,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                 title="Export Duct and Piping sizing schedules to CSV"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Schedules CSV</span>
+                <span>{tr("Schedules CSV", "Tabelas CSV")}</span>
               </button>
 
               <button
@@ -290,7 +572,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                 title="Print report or save as PDF via system print dialog"
               >
                 <Printer className="w-3.5 h-3.5 text-slate-600" />
-                <span>Print</span>
+                <span>{tr("Print", "Imprimir")}</span>
               </button>
             </div>
 
@@ -301,7 +583,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
               title="Generate and download customized PDF Design Report"
             >
               <FileDown className="w-4 h-4" />
-              <span>Download PDF Report</span>
+              <span>{tr("Download PDF Report", "Baixar relatório PDF")}</span>
             </button>
           </div>
         </div>
@@ -402,7 +684,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                   alt="Company Logo"
                   className="h-5 max-w-[80px] object-contain"
                 />
-                <span className="text-[11px] font-medium text-slate-700">Logo Applied</span>
+                <span className="text-[11px] font-medium text-slate-700">{tr("Logo Applied", "Logotipo aplicado")}</span>
                 <button
                   type="button"
                   onClick={handleRemoveLogo}
@@ -419,7 +701,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                 className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
               >
                 <Upload className="w-3 h-3 text-slate-500" />
-                <span>Upload Company Logo</span>
+                <span>{tr("Upload Company Logo", "Enviar logotipo da empresa")}</span>
               </button>
             )}
           </div>
@@ -469,7 +751,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                 >
                   <div className="flex items-center gap-1.5 text-xs text-slate-300 group-hover:text-blue-300 font-medium">
                     <ImageIcon className="w-4 h-4 text-slate-400 group-hover:text-blue-400" />
-                    <span>Upload Company Logo</span>
+                    <span>{tr("Upload Company Logo", "Enviar logotipo da empresa")}</span>
                   </div>
                   <span className="text-[10px] text-slate-400 block mt-0.5">PNG, JPG, SVG</span>
                 </div>
@@ -497,7 +779,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
               <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs">
-                <span className="text-slate-400 font-medium block text-[10px] uppercase">Project Name</span>
+                <span className="text-slate-400 font-medium block text-[10px] uppercase">{tr("Project Name", "Nome do projeto")}</span>
                 <span className="text-slate-900 font-bold text-sm block mt-0.5 truncate" title={settings.projectName}>
                   {settings.projectName || 'Central HVAC Plant'}
                 </span>
@@ -507,7 +789,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
               </div>
 
               <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs">
-                <span className="text-slate-400 font-medium block text-[10px] uppercase">Job Reference</span>
+                <span className="text-slate-400 font-medium block text-[10px] uppercase">{tr("Job Reference", "Referência do projeto")}</span>
                 <span className="text-slate-900 font-mono font-bold text-sm block mt-0.5">
                   {settings.projectNumber || reportOptions.projectNumber || 'EFC-2026-001'}
                 </span>
@@ -517,7 +799,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
               </div>
 
               <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs">
-                <span className="text-slate-400 font-medium block text-[10px] uppercase">Lead Designer</span>
+                <span className="text-slate-400 font-medium block text-[10px] uppercase">{tr("Lead Designer", "Projetista responsável")}</span>
                 <span className="text-slate-900 font-bold text-sm block mt-0.5 truncate">
                   {approval.preparedBy.name || settings.designerName || 'Lead Mechanical Engineer'}
                 </span>
@@ -527,7 +809,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
               </div>
 
               <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs">
-                <span className="text-slate-400 font-medium block text-[10px] uppercase">Standards &amp; Fluid</span>
+                <span className="text-slate-400 font-medium block text-[10px] uppercase">{tr("Standards & Fluid", "Normas e fluido")}</span>
                 <span className="text-slate-900 font-medium text-xs block mt-0.5">
                   ASHRAE Fundamentals &amp; SMACNA
                 </span>
@@ -545,7 +827,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5">
                 <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                  Total Duct Static Drop
+                  {tr("Total Duct Static Drop", "Perda de pressão estática total dos dutos")}
                 </div>
                 <div className="text-xl font-bold font-mono text-slate-900 mt-1">
                   {totalDuctStaticPa.toFixed(0)} Pa
@@ -557,7 +839,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
 
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5">
                 <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                  Hydronic Total Head Loss
+                  {tr("Hydronic Total Head Loss", "Perda de carga total da rede hidráulica")}
                 </div>
                 <div className="text-xl font-bold font-mono text-slate-900 mt-1">
                   {totalPipeHeadM.toFixed(2)} m
@@ -569,7 +851,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
 
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5">
                 <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                  Sheet Metal Weight
+                  {tr("Sheet Metal Weight", "Peso das chapas metálicas")}
                 </div>
                 <div className="text-xl font-bold font-mono text-slate-900 mt-1">
                   {Math.round(totalDuctWeightKg).toLocaleString()} kg
@@ -583,9 +865,9 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                 <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                   {reportOptions.includeBoq
                     ? reportOptions.includeBoqPricing !== false
-                      ? 'Project Material Estimate'
-                      : 'Total Takeoff Line Items'
-                    : 'Total Conduit Length'}
+                      ? tr("Project Material Estimate", "Estimativa de materiais do projeto")
+                      : tr("Total Takeoff Line Items", "Total de itens do quantitativo")
+                    : tr("Total Conduit Length", "Comprimento total das redes")}
                 </div>
                 <div className="text-xl font-bold font-mono text-blue-700 mt-1">
                   {reportOptions.includeBoq
@@ -597,7 +879,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                 <div className="text-xs text-slate-500">
                   {reportOptions.includeBoq
                     ? reportOptions.includeBoqPricing !== false
-                      ? `${boqItems.length} Takeoff Line Items`
+                      ? `${boqItems.length} ${tr('Takeoff Line Items','itens do quantitativo')}`
                       : `Unpriced Material Takeoff · ${(totalDuctLengthM + totalPipeLengthM).toFixed(1)}m total`
                     : `${ductSections.length} Ducts · ${pipeSections.length} Pipes`}
                 </div>
@@ -612,7 +894,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                  <span>1. HVAC Ductwork Network Sizing Schedule</span>
+                  <span>{tr("1. HVAC Ductwork Network Sizing Schedule", "1. Tabela de dimensionamento da rede de dutos")}</span>
                   <span className="text-[11px] font-normal normal-case text-slate-500 font-mono">
                     ({ductSections.length} sections)
                   </span>
@@ -628,15 +910,15 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                 <thead>
                   <tr className="bg-slate-900 text-white font-semibold">
                     <th className="py-2 px-3 text-center w-10">#</th>
-                    <th className="py-2 px-3">Section Description</th>
-                    <th className="py-2 px-3 text-right">Airflow</th>
-                    <th className="py-2 px-3 text-center">Dimensions</th>
-                    <th className="py-2 px-3 text-right">Velocity</th>
-                    <th className="py-2 px-3 text-right">Unit Loss</th>
-                    <th className="py-2 px-3 text-right">Length</th>
-                    <th className="py-2 px-3 text-right">Straight ΔP</th>
-                    <th className="py-2 px-3 text-right">Fittings ΔP</th>
-                    <th className="py-2 px-3 text-right">Total ΔP</th>
+                    <th className="py-2 px-3">{tr("Section Description", "Descrição do trecho")}</th>
+                    <th className="py-2 px-3 text-right">{tr("Airflow", "Vazão de ar")}</th>
+                    <th className="py-2 px-3 text-center">{tr("Dimensions", "Dimensões")}</th>
+                    <th className="py-2 px-3 text-right">{tr("Velocity", "Velocidade")}</th>
+                    <th className="py-2 px-3 text-right">{tr("Unit Loss", "Perda unitária")}</th>
+                    <th className="py-2 px-3 text-right">{tr("Length", "Comprimento")}</th>
+                    <th className="py-2 px-3 text-right">{tr("Straight ΔP", "ΔP distribuída")}</th>
+                    <th className="py-2 px-3 text-right">{tr("Fittings ΔP", "ΔP localizada")}</th>
+                    <th className="py-2 px-3 text-right">{tr("Total ΔP", "ΔP total")}</th>
                     <th className="py-2 px-3 text-center">SMACNA</th>
                   </tr>
                 </thead>
@@ -680,7 +962,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                  <span>2. Hydronic Piping Network Sizing Schedule</span>
+                  <span>{tr("2. Hydronic Piping Network Sizing Schedule", "2. Tabela de dimensionamento da rede hidráulica")}</span>
                   <span className="text-[11px] font-normal normal-case text-slate-500 font-mono">
                     ({pipeSections.length} sections)
                   </span>
@@ -696,16 +978,16 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                 <thead>
                   <tr className="bg-slate-900 text-white font-semibold">
                     <th className="py-2 px-3 text-center w-10">#</th>
-                    <th className="py-2 px-3">Conduit Description</th>
-                    <th className="py-2 px-3 text-center">Nominal Size</th>
-                    <th className="py-2 px-3 text-right">Flow Rate</th>
-                    <th className="py-2 px-3 text-right">Velocity</th>
-                    <th className="py-2 px-3 text-right">Reynolds Re</th>
-                    <th className="py-2 px-3 text-right">Friction f</th>
-                    <th className="py-2 px-3 text-right">Length</th>
-                    <th className="py-2 px-3 text-right">Pipe Head</th>
-                    <th className="py-2 px-3 text-right">Valves Head</th>
-                    <th className="py-2 px-3 text-right">Total Head</th>
+                    <th className="py-2 px-3">{tr("Conduit Description", "Descrição da tubulação")}</th>
+                    <th className="py-2 px-3 text-center">{tr("Nominal Size", "Diâmetro nominal")}</th>
+                    <th className="py-2 px-3 text-right">{tr("Flow Rate", "Vazão")}</th>
+                    <th className="py-2 px-3 text-right">{tr("Velocity", "Velocidade")}</th>
+                    <th className="py-2 px-3 text-right">{tr("Reynolds Re", "Reynolds Re")}</th>
+                    <th className="py-2 px-3 text-right">{tr("Friction f", "Atrito f")}</th>
+                    <th className="py-2 px-3 text-right">{tr("Length", "Comprimento")}</th>
+                    <th className="py-2 px-3 text-right">{tr("Pipe Head", "Perda na tubulação")}</th>
+                    <th className="py-2 px-3 text-right">{tr("Valves Head", "Perda nas válvulas")}</th>
+                    <th className="py-2 px-3 text-right">{tr("Total Head", "Perda total")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -739,18 +1021,18 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
               <div>
                 <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
                   <span>
-                    3. Consolidated Bill of Quantities (BOQ) -{' '}
+                    {tr("3. Consolidated Bill of Quantities (BOQ) -", "3. Lista consolidada de quantitativos (BOQ) —")}{' '}
                     {reportOptions.includeBoqPricing !== false
-                      ? 'Commercial Takeoff & Pricing'
-                      : 'Unpriced Material Takeoff'}
+                      ? tr("Commercial Takeoff & Pricing", "Quantitativos e orçamento")
+                      : tr("Unpriced Material Takeoff", "Quantitativos sem preços")}
                   </span>
                   <span className="text-[11px] font-normal normal-case text-slate-500 font-mono">
-                    ({filteredItems.length} items)
+                    ({filteredItems.length} {tr('items','itens')})
                   </span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {reportOptions.includeBoqPricing !== false
-                    ? 'Itemized schedule of ductwork, fittings, fire dampers, hydronic piping, and valves with unit rates and extended budgets.'
+                    ? tr("Itemized schedule of ductwork, fittings, fire dampers, hydronic piping, and valves with unit rates and extended budgets.", "Lista detalhada de dutos, conexões, registros corta-fogo, tubulações hidráulicas e válvulas, com preços unitários e totais.")
                     : 'Unpriced engineering material takeoff with specifications, quantities, and weight schedules for tender / procurement.'}
                 </p>
               </div>
@@ -759,7 +1041,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
               <div className="flex items-center gap-2">
                 <input
                   type="text"
-                  placeholder="Search items..."
+                  placeholder={tr("Search items...", "Pesquisar itens...")}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="bg-slate-50 border border-slate-300 rounded px-2.5 py-1 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
@@ -771,7 +1053,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
             <div className="flex items-center gap-1 overflow-x-auto pb-1">
               {categories.map((cat) => (
                 <button
-                  key={cat}
+                  key={language === 'pt-BR' ? ({"All":"Todos","Weather Louvres":"Venezianas externas","Filters":"Filtros","Silencers":"Atenuadores acústicos","Diffusers & Grilles":"Difusores e grelhas","Dampers & VCD":"Registros e VCD","Coils & Heaters":"Serpentinas e aquecedores","Elbows & Bends":"Curvas","Ductwork":"Dutos","Duct Fittings":"Conexões de dutos","Piping":"Tubulações","Pipe Fittings & Valves":"Conexões e válvulas","Insulation & Accessories":"Isolamento e acessórios"} as Record<string,string>)[cat] ?? cat : cat}
                   onClick={() => setSelectedCategory(cat)}
                   className={`px-2.5 py-0.5 text-xs rounded-md whitespace-nowrap transition-colors cursor-pointer ${
                     selectedCategory === cat
@@ -789,24 +1071,24 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-900 text-white font-semibold">
-                    <th className="py-2.5 px-3 text-center w-14">Code</th>
-                    <th className="py-2.5 px-3 w-28">Category</th>
+                    <th className="py-2.5 px-3 text-center w-14">{tr("Code", "Código")}</th>
+                    <th className="py-2.5 px-3 w-28">{tr("Category", "Categoria")}</th>
                     {reportOptions.includeBoqPricing !== false ? (
                       <>
-                        <th className="py-2.5 px-3">Description &amp; Specification</th>
-                        <th className="py-2.5 px-3 text-right w-18">Qty</th>
-                        <th className="py-2.5 px-3 text-center w-12">Unit</th>
-                        <th className="py-2.5 px-3 text-right w-22">Total Weight</th>
-                        <th className="py-2.5 px-3 text-right w-22">Unit Rate</th>
-                        <th className="py-2.5 px-3 text-right w-26">Total Amount</th>
+                        <th className="py-2.5 px-3">{tr("Description & Specification", "Descrição e especificação")}</th>
+                        <th className="py-2.5 px-3 text-right w-18">{tr("Qty", "Qtd.")}</th>
+                        <th className="py-2.5 px-3 text-center w-12">{tr("Unit", "Unidade")}</th>
+                        <th className="py-2.5 px-3 text-right w-22">{tr("Total Weight", "Peso total")}</th>
+                        <th className="py-2.5 px-3 text-right w-22">{tr("Unit Rate", "Preço unitário")}</th>
+                        <th className="py-2.5 px-3 text-right w-26">{tr("Total Amount", "Valor total")}</th>
                       </>
                     ) : (
                       <>
-                        <th className="py-2.5 px-3">Description</th>
-                        <th className="py-2.5 px-3">Specification</th>
-                        <th className="py-2.5 px-3 text-right w-18">Qty</th>
-                        <th className="py-2.5 px-3 text-center w-12">Unit</th>
-                        <th className="py-2.5 px-3 text-right w-24">Total Weight</th>
+                        <th className="py-2.5 px-3">{tr("Description", "Descrição")}</th>
+                        <th className="py-2.5 px-3">{tr("Specification", "Especificação")}</th>
+                        <th className="py-2.5 px-3 text-right w-18">{tr("Qty", "Qtd.")}</th>
+                        <th className="py-2.5 px-3 text-center w-12">{tr("Unit", "Unidade")}</th>
+                        <th className="py-2.5 px-3 text-right w-24">{tr("Total Weight", "Peso total")}</th>
                       </>
                     )}
                   </tr>
@@ -818,7 +1100,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                         colSpan={reportOptions.includeBoqPricing !== false ? 8 : 7}
                         className="py-6 text-center text-slate-500"
                       >
-                        No items match the selected filter.
+                        {tr("No items match the selected filter.", "Nenhum item corresponde ao filtro selecionado.")}
                       </td>
                     </tr>
                   ) : (
@@ -871,7 +1153,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                   {reportOptions.includeBoqPricing !== false ? (
                     <tr className="bg-slate-50 border-t-2 border-slate-200 font-bold text-slate-900">
                       <td colSpan={3} className="py-3 px-3 text-right uppercase tracking-wider text-[11px] text-slate-500">
-                        Total Project Material Takeoff
+                        {tr("Total Project Material Takeoff", "Quantitativo total de materiais do projeto")}
                       </td>
                       <td colSpan={2}></td>
                       <td className="py-3 px-3 text-right font-mono">
@@ -908,14 +1190,14 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
               <div className="w-2.5 sm:w-3 bg-[#0a192f] shrink-0" />
               <div className="flex-1 bg-[#f0f4f8] px-4 py-2 flex items-center justify-between">
                 <span className="font-extrabold text-[#0a192f] text-sm tracking-wider uppercase">
-                  APPROVALS
+                  {tr("APPROVALS", "APROVAÇÕES")}
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowReportConfigModal(true)}
                   className="text-xs font-semibold text-blue-600 hover:text-blue-800 underline cursor-pointer"
                 >
-                  Edit Signatories
+                  {tr("Edit Signatories", "Editar responsáveis")}
                 </button>
               </div>
             </div>
@@ -925,23 +1207,23 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
               {/* Box 1: PREPARED BY */}
               <div className="rounded-lg border-2 border-[#cbd5e1] bg-white p-4 shadow-2xs space-y-2.5">
                 <div className="font-extrabold text-[#0a192f] text-xs uppercase tracking-wider">
-                  PREPARED BY
+                  {tr("PREPARED BY", "ELABORADO POR")}
                 </div>
                 <div className="space-y-2 text-xs text-slate-700">
                   <div className="flex items-center gap-2">
-                    <span className="text-slate-600 font-medium shrink-0">Signature:</span>
+                    <span className="text-slate-600 font-medium shrink-0">{tr("Signature:", "Assinatura:")}</span>
                     <span className="text-slate-400 select-none tracking-widest text-xs font-mono font-bold overflow-hidden truncate">
                       ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪
                     </span>
                   </div>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-slate-600 font-medium shrink-0">Name:</span>
+                    <span className="text-slate-600 font-medium shrink-0">{tr("Name:", "Nome:")}</span>
                     <div className="flex-1 border-b border-slate-500 min-h-[19px] px-1 text-slate-900 font-semibold truncate">
                       {approval.preparedBy.name || ''}
                     </div>
                   </div>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-slate-600 font-medium shrink-0">Date:</span>
+                    <span className="text-slate-600 font-medium shrink-0">{tr("Date:", "Data:")}</span>
                     <div className="w-36 border-b border-slate-500 min-h-[19px] px-1 text-slate-900 font-mono text-xs truncate">
                       {approval.preparedBy.date || ''}
                     </div>
@@ -952,23 +1234,23 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
               {/* Box 2: CHECKED BY */}
               <div className="rounded-lg border-2 border-[#cbd5e1] bg-white p-4 shadow-2xs space-y-2.5">
                 <div className="font-extrabold text-[#0a192f] text-xs uppercase tracking-wider">
-                  CHECKED BY
+                  {tr("CHECKED BY", "VERIFICADO POR")}
                 </div>
                 <div className="space-y-2 text-xs text-slate-700">
                   <div className="flex items-center gap-2">
-                    <span className="text-slate-600 font-medium shrink-0">Signature:</span>
+                    <span className="text-slate-600 font-medium shrink-0">{tr("Signature:", "Assinatura:")}</span>
                     <span className="text-slate-400 select-none tracking-widest text-xs font-mono font-bold overflow-hidden truncate">
                       ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪
                     </span>
                   </div>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-slate-600 font-medium shrink-0">Name:</span>
+                    <span className="text-slate-600 font-medium shrink-0">{tr("Name:", "Nome:")}</span>
                     <div className="flex-1 border-b border-slate-500 min-h-[19px] px-1 text-slate-900 font-semibold truncate">
                       {approval.checkedBy.name || ''}
                     </div>
                   </div>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-slate-600 font-medium shrink-0">Date:</span>
+                    <span className="text-slate-600 font-medium shrink-0">{tr("Date:", "Data:")}</span>
                     <div className="w-36 border-b border-slate-500 min-h-[19px] px-1 text-slate-900 font-mono text-xs truncate">
                       {approval.checkedBy.date || ''}
                     </div>
@@ -979,23 +1261,23 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
               {/* Box 3: APPROVED BY */}
               <div className="rounded-lg border-2 border-[#cbd5e1] bg-white p-4 shadow-2xs space-y-2.5">
                 <div className="font-extrabold text-[#0a192f] text-xs uppercase tracking-wider">
-                  APPROVED BY
+                  {tr("APPROVED BY", "APROVADO POR")}
                 </div>
                 <div className="space-y-2 text-xs text-slate-700">
                   <div className="flex items-center gap-2">
-                    <span className="text-slate-600 font-medium shrink-0">Signature:</span>
+                    <span className="text-slate-600 font-medium shrink-0">{tr("Signature:", "Assinatura:")}</span>
                     <span className="text-slate-400 select-none tracking-widest text-xs font-mono font-bold overflow-hidden truncate">
                       ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪ ▪
                     </span>
                   </div>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-slate-600 font-medium shrink-0">Name:</span>
+                    <span className="text-slate-600 font-medium shrink-0">{tr("Name:", "Nome:")}</span>
                     <div className="flex-1 border-b border-slate-500 min-h-[19px] px-1 text-slate-900 font-semibold truncate">
                       {approval.approvedBy.name || ''}
                     </div>
                   </div>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-slate-600 font-medium shrink-0">Date:</span>
+                    <span className="text-slate-600 font-medium shrink-0">{tr("Date:", "Data:")}</span>
                     <div className="w-36 border-b border-slate-500 min-h-[19px] px-1 text-slate-900 font-mono text-xs truncate">
                       {approval.approvedBy.date || ''}
                     </div>
@@ -1053,7 +1335,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
             <div className="p-4 sm:p-6 overflow-y-auto space-y-6 text-xs">
               {/* 1. Company Logo Uploader */}
               <div className="space-y-2 bg-slate-50 p-4 rounded-lg border border-slate-200">
-                <span className="font-bold text-slate-800 text-sm block">Company &amp; Organization Logo</span>
+                <span className="font-bold text-slate-800 text-sm block">{tr("Company & Organization Logo", "Logotipo da empresa")}</span>
                 <p className="text-slate-500 text-xs">
                   Upload your engineering firm or client logo. It will be printed on the top header of both the PDF report and live preview.
                 </p>
@@ -1067,7 +1349,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                         className="h-10 max-w-[140px] object-contain"
                       />
                       <div className="space-y-1">
-                        <span className="text-xs font-semibold text-emerald-700 block">Logo Active</span>
+                        <span className="text-xs font-semibold text-emerald-700 block">{tr("Logo Active", "Logotipo ativo")}</span>
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
@@ -1094,7 +1376,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                       className="flex items-center gap-2 px-4 py-2.5 bg-white hover:bg-slate-100 border-2 border-dashed border-slate-300 rounded-lg text-slate-700 font-semibold cursor-pointer transition-colors"
                     >
                       <Upload className="w-4 h-4 text-slate-500" />
-                      <span>Choose Logo File (PNG, JPG, SVG, WebP)</span>
+                      <span>{tr("Choose Logo File (PNG, JPG, SVG, WebP)", "Selecionar logotipo (PNG, JPG, SVG, WebP)")}</span>
                     </button>
                   )}
                 </div>
@@ -1108,7 +1390,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-slate-700 font-semibold block mb-1">Project Name</label>
+                    <label className="text-slate-700 font-semibold block mb-1">{tr("Project Name", "Nome do projeto")}</label>
                     <input
                       type="text"
                       value={settings.projectName}
@@ -1119,7 +1401,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                   </div>
 
                   <div>
-                    <label className="text-slate-700 font-semibold block mb-1">Client / Owner Name</label>
+                    <label className="text-slate-700 font-semibold block mb-1">{tr("Client / Owner Name", "Nome do cliente / proprietário")}</label>
                     <input
                       type="text"
                       value={settings.clientName || reportOptions.clientName || ''}
@@ -1136,7 +1418,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                   </div>
 
                   <div>
-                    <label className="text-slate-700 font-semibold block mb-1">Project / Job Number</label>
+                    <label className="text-slate-700 font-semibold block mb-1">{tr("Project / Job Number", "Número do projeto")}</label>
                     <input
                       type="text"
                       value={settings.projectNumber || reportOptions.projectNumber || ''}
@@ -1153,7 +1435,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                   </div>
 
                   <div>
-                    <label className="text-slate-700 font-semibold block mb-1">Revision / Status</label>
+                    <label className="text-slate-700 font-semibold block mb-1">{tr("Revision / Status", "Revisão / situação")}</label>
                     <input
                       type="text"
                       value={settings.revision || reportOptions.revision || ''}
@@ -1186,7 +1468,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                       className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
                     />
                     <div>
-                      <span className="font-semibold text-slate-900 block">Ductwork Sizing Schedule</span>
+                      <span className="font-semibold text-slate-900 block">{tr("Ductwork Sizing Schedule", "Tabela de dimensionamento de dutos")}</span>
                       <span className="text-[11px] text-slate-500">Airflows, velocities, Pa/m, straight/fitting losses, gauges</span>
                     </div>
                   </label>
@@ -1199,7 +1481,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                       className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
                     />
                     <div>
-                      <span className="font-semibold text-slate-900 block">Hydronic Piping Schedule</span>
+                      <span className="font-semibold text-slate-900 block">{tr("Hydronic Piping Schedule", "Tabela de tubulações hidráulicas")}</span>
                       <span className="text-[11px] text-slate-500">Pipe sizes, velocities, Reynolds, head loss, friction factor</span>
                     </div>
                   </label>
@@ -1213,14 +1495,14 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                         className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
                       />
                       <div>
-                        <span className="font-semibold text-slate-900 block">Bill of Quantities (BOQ)</span>
+                        <span className="font-semibold text-slate-900 block">{tr("Bill of Quantities (BOQ)", "Lista de quantitativos (BOQ)")}</span>
                         <span className="text-[11px] text-slate-500">Item codes, takeoff quantities, and weight schedules</span>
                       </div>
                     </label>
 
                     {reportOptions.includeBoq && (
                       <div className="mt-2.5 pt-2 border-t border-slate-200/80 flex flex-wrap items-center gap-3 pl-6 text-xs">
-                        <span className="text-[11px] font-semibold text-slate-700">Pricing:</span>
+                        <span className="text-[11px] font-semibold text-slate-700">{tr("Pricing:", "Preços:")}</span>
                         <label className="flex items-center gap-1.5 cursor-pointer">
                           <input
                             type="radio"
@@ -1234,7 +1516,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                             }
                             className="text-blue-600 focus:ring-blue-500"
                           />
-                          <span className="text-slate-800 font-medium">With Pricing</span>
+                          <span className="text-slate-800 font-medium">{tr("With Pricing", "Com preços")}</span>
                         </label>
                         <label className="flex items-center gap-1.5 cursor-pointer">
                           <input
@@ -1249,7 +1531,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                             }
                             className="text-blue-600 focus:ring-blue-500"
                           />
-                          <span className="text-slate-800 font-medium">Without Pricing (Unpriced)</span>
+                          <span className="text-slate-800 font-medium">{tr("Without Pricing (Unpriced)", "Sem preços")}</span>
                         </label>
                       </div>
                     )}
@@ -1263,7 +1545,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                       className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
                     />
                     <div>
-                      <span className="font-semibold text-slate-900 block">Approval Sign-Off Block</span>
+                      <span className="font-semibold text-slate-900 block">{tr("Approval Sign-Off Block", "Quadro de aprovações")}</span>
                       <span className="text-[11px] text-slate-500">Prepared by, Checked by, and Approved by sections</span>
                     </div>
                   </label>
@@ -1278,10 +1560,10 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
 
                 {/* Prepared By */}
                 <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
-                  <div className="font-bold text-slate-800 text-xs text-blue-700">1. PREPARED BY</div>
+                  <div className="font-bold text-slate-800 text-xs text-blue-700">{tr("1. PREPARED BY", "1. ELABORADO POR")}</div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div>
-                      <label className="text-slate-600 block mb-0.5 text-[11px]">Full Name &amp; Credentials</label>
+                      <label className="text-slate-600 block mb-0.5 text-[11px]">{tr("Full Name & Credentials", "Nome completo e credenciais")}</label>
                       <input
                         type="text"
                         value={approval.preparedBy.name}
@@ -1291,7 +1573,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-slate-600 block mb-0.5 text-[11px]">Job Title / Designation</label>
+                      <label className="text-slate-600 block mb-0.5 text-[11px]">{tr("Job Title / Designation", "Cargo / função")}</label>
                       <input
                         type="text"
                         value={approval.preparedBy.title}
@@ -1301,7 +1583,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-slate-600 block mb-0.5 text-[11px]">Date</label>
+                      <label className="text-slate-600 block mb-0.5 text-[11px]">{tr("Date", "Data")}</label>
                       <input
                         type="date"
                         value={approval.preparedBy.date}
@@ -1314,10 +1596,10 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
 
                 {/* Checked By */}
                 <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
-                  <div className="font-bold text-slate-800 text-xs text-indigo-700">2. CHECKED BY</div>
+                  <div className="font-bold text-slate-800 text-xs text-indigo-700">{tr("2. CHECKED BY", "2. VERIFICADO POR")}</div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div>
-                      <label className="text-slate-600 block mb-0.5 text-[11px]">Full Name &amp; Credentials</label>
+                      <label className="text-slate-600 block mb-0.5 text-[11px]">{tr("Full Name & Credentials", "Nome completo e credenciais")}</label>
                       <input
                         type="text"
                         value={approval.checkedBy.name}
@@ -1327,7 +1609,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-slate-600 block mb-0.5 text-[11px]">Job Title / Designation</label>
+                      <label className="text-slate-600 block mb-0.5 text-[11px]">{tr("Job Title / Designation", "Cargo / função")}</label>
                       <input
                         type="text"
                         value={approval.checkedBy.title}
@@ -1337,7 +1619,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-slate-600 block mb-0.5 text-[11px]">Date</label>
+                      <label className="text-slate-600 block mb-0.5 text-[11px]">{tr("Date", "Data")}</label>
                       <input
                         type="date"
                         value={approval.checkedBy.date}
@@ -1350,10 +1632,10 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
 
                 {/* Approved By */}
                 <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
-                  <div className="font-bold text-slate-800 text-xs text-purple-700">3. APPROVED BY</div>
+                  <div className="font-bold text-slate-800 text-xs text-purple-700">{tr("3. APPROVED BY", "3. APROVADO POR")}</div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div>
-                      <label className="text-slate-600 block mb-0.5 text-[11px]">Full Name &amp; Credentials</label>
+                      <label className="text-slate-600 block mb-0.5 text-[11px]">{tr("Full Name & Credentials", "Nome completo e credenciais")}</label>
                       <input
                         type="text"
                         value={approval.approvedBy.name}
@@ -1363,7 +1645,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-slate-600 block mb-0.5 text-[11px]">Job Title / Designation</label>
+                      <label className="text-slate-600 block mb-0.5 text-[11px]">{tr("Job Title / Designation", "Cargo / função")}</label>
                       <input
                         type="text"
                         value={approval.approvedBy.title}
@@ -1373,7 +1655,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-slate-600 block mb-0.5 text-[11px]">Date</label>
+                      <label className="text-slate-600 block mb-0.5 text-[11px]">{tr("Date", "Data")}</label>
                       <input
                         type="date"
                         value={approval.approvedBy.date}
@@ -1419,7 +1701,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
                 className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 font-medium cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset to Defaults</span>
+                <span>{tr("Reset to Defaults", "Restaurar padrões")}</span>
               </button>
 
               <button
@@ -1439,7 +1721,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-5 space-y-4 border border-slate-200">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">Configure BOQ Unit Cost Rates</h3>
+              <h3 className="text-base font-bold text-slate-900">{tr("Configure BOQ Unit Cost Rates", "Configurar custos unitários")}</h3>
               <button
                 type="button"
                 onClick={() => setShowCostSettingsModal(false)}
@@ -1451,7 +1733,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="text-slate-700 font-medium block mb-1">Currency Symbol</label>
+                <label className="text-slate-700 font-medium block mb-1">{tr("Currency Symbol", "Símbolo da moeda")}</label>
                 <input
                   type="text"
                   value={settings.currencySymbol}
@@ -1528,6 +1810,7 @@ export const BoqReportTab: React.FC<BoqReportTabProps> = ({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };
